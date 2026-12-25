@@ -161,6 +161,15 @@ const DANCES = {
     if (free) arm(rot, 4, 2.5 + 0.12 * hit, 0.3 + 0.25 * hit, 0.15 + 0.5 * hit); else arm(rot, 4, 0.1, 0.75, 0.75 + 0.1 * w);
     arm(rot, 7, 0.1, 0.75, 0.75 - 0.1 * w);
   },
+  // EN EL TRAMPOLÍN, la fase no es un compás sino el momento del brinco: de 0 a una vuelta va agachado (las rodillas dobladas y los
+  // brazos atrás), parado, estirado con los brazos arriba, y hecho un puño, para la voltereta
+  brinco(rig, out, a, b, ph) {
+    const p = clamp(ph / (Math.PI * 2), 0, 1) * 3 - 1, low = Math.max(0, -p), up = clamp(p, 0, 1), tuck = clamp(p - 1, 0, 1), rot = out.rot;
+    stand(rig, out, a, b, 0, (a + b) * 0.36 * low);
+    rot[5] = -0.34 * low - 0.4 * tuck; rot[11] = 0.2 * low - 0.35 * tuck;
+    for (const k of [4, 7]) arm(rot, k, mix(mix(0.35, 0.5, low), mix(2.45, 0.2, tuck), up), mix(mix(0.1, -0.85, low), mix(0.15, 1.35, tuck), up), mix(mix(0.3, 0.6, low), mix(0.2, 0.9, tuck), up));
+    for (const i of [10, 13]) { rot[i * 3 + 2] = mix(rot[i * 3 + 2], 2.05, tuck); rot[(i + 1) * 3 + 2] = mix(rot[(i + 1) * 3 + 2], -2.2, tuck); }
+  },
   // las palmas al frente, abriendo bien los brazos
   clap(rig, out, a, b, ph) {
     const w = Math.sin(ph), shut = Math.abs(Math.sin(ph)) ** 2, rot = out.rot;
