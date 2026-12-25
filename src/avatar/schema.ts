@@ -36,6 +36,19 @@ export interface AvatarProfile {
   wheelchair: { enabled: boolean; model: string; color: Hex };
 }
 
+/**
+ * What an app may add on top of the account's avatar while it draws it. None of it is part of the profile: the account
+ * never stores it, and `normalizeAvatar` drops it.
+ */
+export interface DressedProfile extends AvatarProfile {
+  /** Marching-band jacket over the top. */
+  uniform?: boolean;
+  /** Ids registered with `defineArt`. */
+  kit?: { shirt?: string | null; shorts?: string | null; socks?: string | null };
+  wear?: readonly string[];
+  performer?: string;
+}
+
 /** The first Account avatar (October 2026): three enums only. */
 export interface AvatarV1 {
   hair?: "short" | "long" | "curly";

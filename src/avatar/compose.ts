@@ -1,5 +1,7 @@
 import { mixHex, outlined, tone, type Raster } from "../pixel/raster";
-import { pieceColor, poseFor, type AvatarProfile, type Direction, type Motion, type Pose } from "./schema";
+import { pieceColor, poseFor, type AvatarProfile, type Direction, type DressedProfile, type Motion, type Piece, type Pose } from "./schema";
+import { paintKitShirt, paintKitShorts } from "../avatar3d/kits.js";
+import { paintExtras } from "../avatar3d/performers.js";
 
 // The layered pixel-art avatar. Every piece is drawn in code on a 36 × 47 cell
 // grid (a big head and a short body, like the approved sketches), then outlined
@@ -45,6 +47,10 @@ export interface ComposeOptions {
   frame?: number;
   /** Draw only these layers (option thumbnails); default all. */
   layers?: readonly Layer[];
+  /** `false` leaves the outline ink out without changing the frame (the carver and 2D bakers draw their own edges). */
+  outline?: boolean;
+  /** Adds `sprite.parts`: which body part painted each cell, and each part's own layer. */
+  parts?: boolean;
 }
 
 export interface Sprite {
@@ -54,6 +60,7 @@ export interface Sprite {
   /** Column and row of the point that stands on the floor (between the feet or wheels). */
   anchorX: number;
   anchorY: number;
+  parts?: { tags: Cells; layers: Record<string, Cells> };
 }
 
 export const FRAMES: Record<Motion, number> = { idle: 2, walk: 6 };
@@ -72,10 +79,47 @@ const TIRE = "#26292d";
 const GOLD = "#e2b33c";
 const GEM = "#2a9d8f";
 
-const grid = (): Cells => Array.from({ length: H }, () => Array.from({ length: W }, () => null));
+const grid = (height = H): Cells => Array.from({ length: height }, () => Array.from({ length: W }, () => null));
+
+// ——— The parts channel ———
+// Which BODY PART painted each cell, written while drawing, plus each part's own layer (how it looks alone, with
+// what a later part covers). The voxel carver needs both: the side view paints the torso OVER the near arm, so the
+// finished drawing cannot say where that arm is. With `parts` off, `REC` is null and no pixel changes.
+type Part = string | null;
+interface Recorder {
+  g: Cells;
+  part: Part | ((r: number, c: number) => Part);
+  tags: Cells;
+  layers: Record<string, Cells>;
+}
+let REC: Recorder | null = null;
+/** Names the part of whatever is painted next: an id, or a function (r, c) → id. */
+const as = (part: Recorder["part"]) => {
+  if (REC !== null) REC.part = part;
+};
+const mark = (rec: Recorder, r: number, c: number, hex: string | null) => {
+  const part = String(typeof rec.part === "function" ? rec.part(r, c) : rec.part);
+  rec.tags[r][c] = part;
+  (rec.layers[part] ||= grid(rec.g.length))[r][c] = hex;
+};
+/** A limb shares its cells among its segments: the box that holds the cell (tip first), else by rows from the top. */
+const asLimb = <K extends string>(limb: Record<K, Box> & { id: string }, tips: readonly K[]) =>
+  as((r, c) => {
+    for (const s of tips) {
+      const b = limb[s];
+      if (r >= b.r0 && r <= b.r1 && c >= b.c0 && c <= b.c1) return `${limb.id}.${s}`;
+    }
+    for (let k = tips.length - 1; k >= 0; k--) if (r <= limb[tips[k]].r1) return `${limb.id}.${tips[k]}`;
+    return `${limb.id}.${tips[0]}`;
+  });
+const asArm = (arm: Limb) => asLimb(arm, ["hand", "lower", "upper"] as const);
+const asLeg = (leg: Leg) => asLimb(leg, ["shoe", "shin", "thigh"] as const);
 
 const put = (g: Cells, r: number, c: number, hex: string | null) => {
-  if (r >= 0 && r < g.length && c >= 0 && c < g[0].length) g[r][c] = hex;
+  if (r >= 0 && r < g.length && c >= 0 && c < g[0].length) {
+    g[r][c] = hex;
+    if (REC !== null && g === REC.g) mark(REC, r, c, hex);
+  }
 };
 const fill = (g: Cells, r0: number, r1: number, c0: number, c1: number, hex: string) => {
   for (let r = Math.min(r0, r1); r <= Math.max(r0, r1); r++)
@@ -83,7 +127,7 @@ const fill = (g: Cells, r0: number, r1: number, c0: number, c1: number, hex: str
 };
 /** Paints only cells that are already filled (shading on top of a shape). */
 const shade = (g: Cells, r0: number, r1: number, c0: number, c1: number, hex: string) => {
-  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (g[r]?.[c]) g[r][c] = hex;
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) if (g[r]?.[c]) put(g, r, c, hex);
 };
 const line = (g: Cells, r0: number, c0: number, r1: number, c1: number, hex: string) => {
   const steps = Math.max(Math.abs(r1 - r0), Math.abs(c1 - c0), 1);
@@ -105,6 +149,7 @@ interface Limb {
   lower: Box;
   hand: Box;
   far: boolean;
+  id: string;
 }
 interface Leg {
   thigh: Box;
@@ -113,6 +158,7 @@ interface Leg {
   far: boolean;
   /** Which way the toes point in a side view (+1 right). */
   toe: number;
+  id: string;
 }
 interface Geo {
   view: View;
@@ -152,11 +198,13 @@ const geometry = (view: View, seated: boolean, broad: boolean, motion: Motion, f
     const step = walking ? Math.round(2.5 * Math.sin(t)) : 0;
     const swing = walking ? -Math.round(1.6 * Math.sin(t)) : 0;
     const torso = box(21, 32, 14 - b, 21 + b);
+    // `id` says whose limb it is. Facing right, the near side is the person's right; the left view (mirrored) swaps them.
     const arm = (far: boolean, s: number): Limb => ({
       upper: box(22, 26, 17, 18),
       lower: seated ? box(27, 29, 19, 22) : box(27, 31, 17 + s, 18 + s),
       hand: seated ? box(28, 29, 23, 24) : box(32, 33, 17 + s, 18 + s),
       far,
+      id: far ? "armL" : "armR",
     });
     if (seated)
       return {
@@ -166,7 +214,7 @@ const geometry = (view: View, seated: boolean, broad: boolean, motion: Motion, f
         torso,
         arms: [arm(false, 0)],
         hips: box(31, 34, 14 - b, 21),
-        legs: [{ thigh: box(32, 34, 16, 24), shin: box(35, 40, 22, 25), shoe: box(41, 42, 22, 28), far: false, toe: 1 }],
+        legs: [{ thigh: box(32, 34, 16, 24), shin: box(35, 40, 22, 25), shoe: box(41, 42, 22, 28), far: false, toe: 1, id: "legR" }],
         waist: 33,
       };
     const leg = (far: boolean, k: number): Leg => ({
@@ -175,6 +223,7 @@ const geometry = (view: View, seated: boolean, broad: boolean, motion: Motion, f
       shoe: box(43, 44, 16 + k, 21 + k),
       far,
       toe: 1,
+      id: far ? "legL" : "legR",
     });
     return {
       view,
@@ -190,6 +239,8 @@ const geometry = (view: View, seated: boolean, broad: boolean, motion: Motion, f
   // Front and back share one silhouette.
   const lift = (left: boolean) => (walking ? Math.max(0, Math.round((left ? 1 : -1) * 1.4 * Math.sin(t))) : 0);
   const sway = walking ? Math.round(Math.sin(t)) : 0;
+  // From the front, what sits on the left of the drawing is the person's right side; from behind, their left.
+  const own = (left: boolean, limb: string) => limb + ((view === "back") === left ? "L" : "R");
   const arm = (left: boolean): Limb => {
     const c0 = left ? 10 - b : 24 + b;
     const s = left ? sway : -sway;
@@ -198,6 +249,7 @@ const geometry = (view: View, seated: boolean, broad: boolean, motion: Motion, f
       lower: box(27, 31 + s, c0, c0 + 1),
       hand: box(32 + s, 33 + s, c0, c0 + 1),
       far: false,
+      id: own(left, "arm"),
     };
   };
   const torso = box(21, 32, 12 - b, 23 + b);
@@ -210,6 +262,7 @@ const geometry = (view: View, seated: boolean, broad: boolean, motion: Motion, f
         shoe: box(42, 43, left ? c - 1 : c, left ? c + 3 : c + 4),
         far: false,
         toe: 0,
+        id: own(left, "leg"),
       };
     };
     return { view, seated, head: HEAD_FRONT, torso, arms: [arm(true), arm(false)], hips: box(33, 34, 12 - b, 23 + b), legs: [leg(true), leg(false)], waist: 33 };
@@ -223,6 +276,7 @@ const geometry = (view: View, seated: boolean, broad: boolean, motion: Motion, f
       shoe: box(43 - up, 44 - up, left ? c - 1 : c, left ? c + 3 : c + 4),
       far: false,
       toe: 0,
+      id: own(left, "leg"),
     };
   };
   return {
@@ -240,7 +294,7 @@ const geometry = (view: View, seated: boolean, broad: boolean, motion: Motion, f
 interface Ctx {
   g: Cells;
   geo: Geo;
-  p: AvatarProfile;
+  p: DressedProfile;
   view: View;
   frame: number;
   motion: Motion;
@@ -254,27 +308,34 @@ const fillBox = (g: Cells, b: Box, hex: string) => fill(g, b.r0, b.r1, b.c0, b.c
 const drawBody = ({ g, geo, p, view }: Ctx) => {
   const skin = p.skin;
   const dark = skinShade(p);
+  as("head");
   for (const [r, c0, c1] of geo.head) fill(g, r, r, c0, c1, skin);
   if (view === "front" || view === "back") {
     fill(g, 12, 14, 10, 10, dark);
     fill(g, 12, 14, 25, 25, dark);
   } else fill(g, 12, 14, 16, 17, dark);
+  as("neck");
   fill(g, 20, 21, 16, 19, dark);
   for (const arm of geo.arms) {
     const hex = arm.far ? dark : skin;
+    asArm(arm);
     fillBox(g, arm.upper, hex);
     fillBox(g, arm.lower, hex);
     fillBox(g, arm.hand, hex);
   }
+  as("torso");
   fillBox(g, geo.torso, skin);
+  as("hips");
   fillBox(g, geo.hips, skin);
   for (const leg of geo.legs) {
+    asLeg(leg);
     fillBox(g, leg.thigh, leg.far ? dark : skin);
     fillBox(g, leg.shin, leg.far ? dark : skin);
   }
 };
 
 const drawFace = ({ g, p, view }: Ctx) => {
+  as("face"); // features are a part of their own: in voxels they paint only the front of the head
   const blush = mixHex(p.skin, "#e0705e", 0.35);
   const mouth = mixHex(p.skin, "#8f3a30", 0.6);
   if (view === "front") {
@@ -298,6 +359,7 @@ const drawFace = ({ g, p, view }: Ctx) => {
 };
 
 const drawFacialHair = ({ g, p, view }: Ctx) => {
+  as("head");
   const hair = p.hair.color;
   if (p.facial_hair === "beard") {
     if (view === "front") {
@@ -323,6 +385,7 @@ const drawFacialHair = ({ g, p, view }: Ctx) => {
 
 /** Hair that falls behind the head and shoulders (drawn before the body in front views). */
 const drawHairBack = ({ g, p, view }: Ctx) => {
+  as("hair");
   const hair = p.hair.color;
   const dark = tone(hair, -0.28);
   const style = p.hair.style;
@@ -350,7 +413,9 @@ const drawHairFront = ({ g, p, view }: Ctx) => {
   const light = tone(hair, 0.28);
   const dark = tone(hair, -0.28);
   const style = p.hair.style;
+  as("hair");
   if (style === "bald") {
+    as("head"); // the shine of a bald head belongs to the head
     if (view !== "back") fill(g, 5, 5, 14, 15, tone(p.skin, 0.25));
     return;
   }
@@ -358,7 +423,11 @@ const drawHairFront = ({ g, p, view }: Ctx) => {
     // The whole head from behind, plus what falls over the back.
     const fade = style === "buzz" ? mixHex(hair, p.skin, 0.45) : hair;
     for (const [r, c0, c1] of HEAD_FRONT) if (r <= (style === "buzz" ? 17 : 19)) fill(g, r, r, c0, c1, fade);
-    if (style === "buzz" || style === "short") fill(g, 18, 19, 14, 21, p.skin);
+    if (style === "buzz" || style === "short") {
+      as("head"); // the nape short hair leaves in sight
+      fill(g, 18, 19, 14, 21, p.skin);
+      as("hair");
+    }
     fill(g, 3, 3, 14, 21, fade);
     if (style === "curly" || style === "afro") {
       fill(g, 1, 3, 11, 24, hair);
@@ -498,10 +567,12 @@ const drawTop = ({ g, geo, p, view }: Ctx) => {
   const light = tone(hex, 0.18);
   const t = geo.torso;
   const longSleeves = id !== "tee" && id !== "blouse";
+  as("torso");
   fillBox(g, t, hex);
   fill(g, t.r0, t.r0, t.c0 + 1, t.c1 - 1, hex);
   for (const arm of geo.arms) {
     const sleeve = arm.far ? dark : hex;
+    asArm(arm);
     if (id === "blouse") fill(g, arm.upper.r0, arm.upper.r0 + 2, arm.upper.c0 - (view === "side" ? 0 : 1), arm.upper.c1 + (view === "side" ? 0 : 1), sleeve);
     else fill(g, arm.upper.r0, longSleeves ? arm.upper.r1 : arm.upper.r0 + 3, arm.upper.c0, arm.upper.c1, sleeve);
     if (longSleeves) {
@@ -509,6 +580,7 @@ const drawTop = ({ g, geo, p, view }: Ctx) => {
       fill(g, arm.lower.r1, arm.lower.r1, arm.lower.c0, arm.lower.c1, tone(hex, -0.3));
     }
   }
+  as("torso");
   if (view === "front") {
     fill(g, t.r0 + 1, t.r1, t.c1, t.c1, dark);
     fill(g, t.r0 + 1, t.r1, t.c0, t.c0, light);
@@ -525,6 +597,20 @@ const drawTop = ({ g, geo, p, view }: Ctx) => {
       put(g, 28, 22, dark);
     } else if (view === "side") fill(g, t.r0 + 1, t.r1, t.c1, t.c1, LINING);
     else fill(g, t.r0 + 1, t.r1, 17, 18, dark);
+  }
+  // Marching-band jacket: braid and gold shoulders.
+  if (p.uniform) {
+    fill(g, t.r0, t.r1, t.c0, t.c1, hex);
+    fill(g, t.r1 - 1, t.r1, t.c0, t.c1, "#1b3450");
+    fill(g, t.r0, t.r0, t.c0, t.c1, "#ffca58");
+    if (view === "front") {
+      for (let r = t.r0 + 2; r < t.r1 - 1; r += 3) {
+        fill(g, r, r, 14, 21, "#efb649");
+        put(g, r, 14, "#ffefb5");
+        put(g, r, 21, "#ffefb5");
+      }
+      fill(g, t.r1 - 1, t.r1, 16, 19, "#ffca58");
+    }
   }
   if (id === "tee" && view === "front") fill(g, t.r0, t.r0, 16, 19, dark);
   if (id === "shirt" && view === "front") {
@@ -553,6 +639,8 @@ const drawTop = ({ g, geo, p, view }: Ctx) => {
     fill(g, t.r0 + 1, t.r0 + 1, 17, 18, hex);
     for (const r of [25, 28]) put(g, r, 17, tone(hex, -0.3));
   }
+  if (p.kit?.shirt)
+    paintKitShirt({ g, geo, p, view }, { put, as, asArm, asLeg, tone });
 };
 
 const drawBottom = ({ g, geo, p, view }: Ctx) => {
@@ -560,8 +648,10 @@ const drawBottom = ({ g, geo, p, view }: Ctx) => {
   const id = p.bottom.id;
   const hex = pieceColor("bottom", p.bottom);
   const dark = tone(hex, -0.22);
+  as("hips");
   fillBox(g, geo.hips, hex);
   if (id === "skirt") {
+    as("skirt");
     const flare = geo.seated ? 1 : 0;
     const hem = geo.seated ? (view === "side" ? 34 : 38) : 39;
     for (let r = geo.waist; r <= hem; r++) {
@@ -570,21 +660,25 @@ const drawBottom = ({ g, geo, p, view }: Ctx) => {
       else fill(g, r, r, geo.hips.c0 - grow, geo.hips.c1 + grow, hex);
     }
     for (let r = geo.waist + 2; r <= hem; r += 2) put(g, r, 17, dark);
-    for (let c = 0; c < W; c++) if (g[hem][c] === hex) g[hem][c] = dark;
+    for (let c = 0; c < W; c++) if (g[hem][c] === hex) put(g, hem, c, dark);
     return;
   }
   for (const leg of geo.legs) {
     const hexLeg = leg.far ? dark : hex;
+    asLeg(leg);
     fillBox(g, leg.thigh, hexLeg);
     if (id !== "shorts") fillBox(g, leg.shin, hexLeg);
     else if (!geo.seated || view !== "side") fill(g, leg.shin.r0, leg.shin.r0, leg.shin.c0, leg.shin.c1, hexLeg);
     if (view === "front" && !leg.far) fill(g, leg.thigh.r0, leg.shin.r1, leg.thigh.c1, leg.thigh.c1, dark);
   }
+  as("hips");
   if (id === "trousers") fill(g, geo.hips.r0, geo.hips.r0, geo.hips.c0, geo.hips.c1, tone(hex, -0.4));
   if (id === "jeans" && view === "front") {
     put(g, geo.hips.r0 + 1, 17, tone(hex, 0.25));
     put(g, geo.hips.r0 + 1, 18, tone(hex, 0.25));
   }
+  if (p.kit?.shorts || p.kit?.socks)
+    paintKitShorts({ g, geo, p, view }, { put, as, asArm, asLeg, tone });
 };
 
 const drawDress = ({ g, geo, p, view }: Ctx) => {
@@ -593,24 +687,30 @@ const drawDress = ({ g, geo, p, view }: Ctx) => {
   const hex = pieceColor("dress", p.dress);
   const dark = tone(hex, -0.22);
   const t = geo.torso;
+  as("torso");
   fillBox(g, t, hex);
+  as("hips");
   fillBox(g, geo.hips, hex);
   for (const arm of geo.arms) {
     if (id === "sundress") continue;
+    asArm(arm);
     fill(g, arm.upper.r0, arm.upper.r0 + (id === "long" ? 9 : 3), arm.upper.c0, arm.upper.c1, arm.far ? dark : hex);
   }
+  as("torso");
   if (id === "sundress" && view !== "side") {
     fill(g, t.r0, t.r0 + 1, t.c0, t.c1, p.skin);
     fill(g, t.r0, t.r0 + 1, 14, 14, hex);
     fill(g, t.r0, t.r0 + 1, 21, 21, hex);
   }
   const hem = geo.seated ? (view === "side" ? 35 : 39) : id === "long" ? 43 : id === "midi" ? 40 : 39;
+  // From the waist down a dress is a skirt; above, torso.
+  as((r) => (r <= t.r1 ? "torso" : "skirt"));
   for (let r = geo.waist; r <= hem; r++) {
     const grow = Math.floor((r - geo.waist) / 2);
     if (view === "side") fill(g, r, r, geo.hips.c0 - Math.floor(grow / 2), geo.seated ? 25 : geo.hips.c1 + grow, hex);
     else fill(g, r, r, geo.hips.c0 - grow, geo.hips.c1 + grow, hex);
   }
-  for (let c = 0; c < W; c++) if (g[hem][c] === hex) g[hem][c] = dark;
+  for (let c = 0; c < W; c++) if (g[hem][c] === hex) put(g, hem, c, dark);
   if (view === "front") fill(g, t.r0 + 1, hem - 1, t.c1, t.c1, dark);
   if (id === "midi" && view === "front") {
     for (const r of [23, 26, 29, 32, 35]) put(g, r, 17, tone(hex, 0.45));
@@ -629,6 +729,7 @@ const drawShoes = ({ g, geo, p }: Ctx) => {
   for (const leg of geo.legs) {
     const s = leg.shoe;
     const main = leg.far ? dark : hex;
+    asLeg(leg); // a boot's shaft falls on the shin rows and belongs to the shin
     if (id === "boots") {
       fill(g, s.r0 - 3, s.r0 - 1, leg.shin.c0, leg.shin.c1, main);
       fillBox(g, s, main);
@@ -658,6 +759,7 @@ const drawBag = ({ g, geo, p, view }: Ctx) => {
   const dark = tone(hex, -0.25);
   const strap = tone(hex, -0.35);
   const seated = geo.seated;
+  as("bag");
   if (id === "crossbody") {
     if (view === "front") {
       line(g, 21, 14, 29, 22, strap);
@@ -733,14 +835,57 @@ const drawBag = ({ g, geo, p, view }: Ctx) => {
     }
   }
 };
+// The Christmas hat needs room above the head. Its crown and the tip that falls over the ear are separate parts, so
+// the carver does not extrude the narrow tip through the whole depth of the head.
+const SANTA_ROWS = 9; // eight of crown over the afro, one for the walking bob
+const drawSanta = ({ g, p, view }: Ctx, hat: Piece) => {
+  const afro = p.hair.style === "afro", side = view === "side";
+  const hex = pieceColor("accessory", hat), light = tone(hex, 0.22), dark = tone(hex, -0.28);
+  const cream = "#fff9ed", shade = "#ded8df";
+  const brim = SANTA_ROWS + (afro ? 3 : 5);
+  const stripe = (r: number, end: number, lo: number, hi: number, ink: string) => {
+    if (view === "back") [lo, hi] = [W - 1 - hi, W - 1 - lo];
+    fill(g, brim + r, brim + end, lo, hi, ink);
+  };
+  // An afro keeps its volume at the sides: the brim hugs the top and leaves the curls in sight.
+  const wide = afro ? (side ? 2 : 3) : 0;
+  const left = 9 - wide, right = 26 + wide;
+  as("acc.santa");
+  for (let row = 0; row < 11; row++) {
+    const radius = 2 + Math.round((6 + wide) * row / 10);
+    const mid = 18 + (side ? 0 : Math.round(4 * (1 - row / 10) ** 2));
+    const lo = mid - radius, hi = mid + radius - 1, r = row - 11;
+    stripe(r, r, lo, hi, row === 10 ? dark : hex);
+    if (row >= 2 && row <= 8) stripe(r, r, lo + 1, lo + 2, light);
+    if (row >= 4) stripe(r, r, hi - 1, hi, dark);
+  }
+  stripe(0, 2, left, right, cream);
+  stripe(1, 2, left - 1, right + 1, cream);
+  stripe(3, 3, left, right, shade);
+  as("acc.santaTail");
+  const tip = side ? 18 : right + 3;
+  for (let i = 0; i < 11; i++) {
+    const c = side ? tip : Math.round(23 + (tip - 23) * Math.sin(i / 10 * Math.PI / 2));
+    const w = i < 7 ? 2 : 1;
+    stripe(i - 10, i - 10, c - w, c + w, hex);
+    stripe(i - 10, i - 10, c - w, c - w, dark);
+  }
+  as("acc.pompom");
+  stripe(0, 5, tip - 1, tip + 1, shade);
+  stripe(1, 4, tip - 2, tip + 2, cream);
+  stripe(0, 1, tip - 1, tip + 1, cream);
+};
+
 
 // ——— Accessories ———
 
 const drawAccessories = ({ g, p, view }: Ctx) => {
   for (const a of p.accessories) {
+    if (a.id === "santa") continue; // drawn last, with its own margin
     const hex = pieceColor("accessory", a);
     const dark = tone(hex, -0.3);
-    if (view === "back" && a.id !== "hat" && a.id !== "cap" && a.id !== "headband" && a.id !== "scarf") continue;
+    if (view === "back" && a.id !== "bandHat" && a.id !== "hat" && a.id !== "cap" && a.id !== "headband" && a.id !== "scarf") continue;
+    as(`acc.${a.id}`);
     switch (a.id) {
       case "glasses":
         if (view === "front")
@@ -799,6 +944,25 @@ const drawAccessories = ({ g, p, view }: Ctx) => {
           fill(g, 23, 27, 13, 14, hex);
         }
         break;
+      // Season pieces an app may dress the avatar in; they are not in the account catalog.
+      case "bandHat":
+        fill(g, 0, 6, 10, 25, hex);
+        fill(g, 0, 0, 10, 25, "#ffca58");
+        fill(g, 5, 5, 10, 25, "#e9af45");
+        fill(g, 6, 7, 10, view === "side" ? 28 : 25, "#162943");
+        if (view === "front") {
+          fill(g, 2, 5, 16, 19, "#f6be48");
+          fill(g, 3, 4, 17, 18, "#fff3cb");
+        }
+        break;
+      case "drum": {
+        const l = view === "side" ? 21 : 12;
+        fill(g, 24, 30, l, l + 11, hex);
+        fill(g, 23, 24, l, l + 11, "#ffe3a6");
+        fill(g, 30, 30, l, l + 11, "#fec351");
+        for (let i = 0; i < 12; i++) put(g, 25 + Math.abs(i % 8 - 4), l + i, "#fff6e0");
+        break;
+      }
       case "hat": {
         const band = "#3f7a4a";
         fill(g, 1, 5, 12, 23, hex);
@@ -926,6 +1090,7 @@ const padTop = (g: Cells): Cells => [...Array.from({ length: PAD }, emptyRow), .
  * side, so the body stays centred under the head.
  */
 const proportion = (input: Cells, view: View, seated: boolean, height: number, weight: number): Cells => {
+  const padding = input.length - H; // includes the room for the hat
   const g = input.map((row) => [...row]);
   const steps = (v: number) => Math.min(2, Math.abs(Math.round(v)));
   // Each height step is two rows: one in the shins and one in the torso
@@ -935,17 +1100,17 @@ const proportion = (input: Cells, view: View, seated: boolean, height: number, w
   const rows = seated ? [...Array(n).fill(28), ...Array(n).fill(25)] : [...Array(n).fill(39), ...Array(n).fill(28)];
   rows.forEach((row, done) => {
     if (height > 0) {
-      const r = row + PAD - done;
+      const r = row + padding - done;
       g.splice(r, 0, [...g[r]]);
       g.shift();
     } else {
-      g.splice(row + PAD + done, 1);
+      g.splice(row + padding + done, 1);
       g.unshift(emptyRow());
     }
   });
   // Each weight step is one column on each side, inside the torso and legs.
   const [right, left] = view === "side" ? [19, 15] : [20, 15];
-  const neck = 20 + PAD - Math.sign(height) * rows.length;
+  const neck = 20 + padding - Math.sign(height) * rows.length;
   for (let r = Math.max(0, neck); r < g.length; r++) {
     const line = g[r];
     for (let k = 0; k < steps(weight); k++) {
@@ -977,14 +1142,25 @@ const bob = (g: Cells, until: number, dy: number) => {
 
 const cache = new Map<string, Sprite>();
 
+/** The frame `outlined` adds, without the ink: a cell keeps its row and column with or without the outline. */
+const grow = (cells: Cells): Cells => {
+  const blank = () => Array.from({ length: (cells[0]?.length ?? 0) + 2 }, () => null);
+  return [blank(), ...cells.map((row) => [null, ...row, null]), blank()];
+};
+/** Mirrored (the left view), the near limb becomes the left one. */
+const swapSide = <T extends string | null>(part: T): T =>
+  (part ? part.replace(/^(arm|leg)([LR])(?=\.)/, (_, limb, side) => limb + (side === "L" ? "R" : "L")) : part) as T;
+
 /** Builds (and caches) one frame of an avatar. */
-export const composeAvatar = (profile: AvatarProfile, options: ComposeOptions = {}): Sprite => {
+export const composeAvatar = (profile: DressedProfile, options: ComposeOptions = {}): Sprite => {
   const direction = options.direction ?? "front";
   const pose = poseFor(profile, options.pose);
   const motion = options.motion ?? "idle";
   const frame = ((options.frame ?? 0) % FRAMES[motion] + FRAMES[motion]) % FRAMES[motion];
   const layers = new Set(options.layers ?? ALL_LAYERS);
-  const key = JSON.stringify([profile, direction, pose, motion, frame, [...layers].sort()]);
+  const outline = options.outline !== false;
+  const parts = options.parts === true;
+  const key = JSON.stringify([profile, direction, pose, motion, frame, [...layers].sort(), outline, parts]);
   const hit = cache.get(key);
   if (hit) return hit;
 
@@ -994,26 +1170,51 @@ export const composeAvatar = (profile: AvatarProfile, options: ComposeOptions = 
   const g = grid();
   const ctx: Ctx = { g, geo, p: profile, view, frame, motion };
   const has = (layer: Layer) => layers.has(layer);
+  // The extra rows belong only to whoever wears the hat.
+  const santa = has("accessories") ? profile.accessories.find((a) => a.id === "santa") : undefined;
+  const extra = santa ? SANTA_ROWS : 0;
   const hairBehind = view !== "back";
 
-  if (has("hair") && hairBehind) drawHairBack(ctx);
-  if (has("body")) drawBody(ctx);
-  if (has("face")) drawFace(ctx);
-  if (has("shoes")) drawShoes(ctx);
-  if (has("bottom")) drawBottom(ctx);
-  if (has("dress")) drawDress(ctx);
-  if (has("top")) drawTop(ctx);
-  if (has("bag") && !(view === "back" && profile.bag?.id === "backpack")) drawBag(ctx);
-  if (has("facial_hair")) drawFacialHair(ctx);
-  if (has("hair")) drawHairFront(ctx);
-  if (has("bag") && view === "back" && profile.bag?.id === "backpack") drawBag(ctx);
-  if (has("accessories")) drawAccessories(ctx);
+  const rec: Recorder | null = parts ? { g, part: null, tags: grid(), layers: {} } : null;
+  REC = rec;
+  try {
+    if (has("hair") && hairBehind) drawHairBack(ctx);
+    if (has("body")) drawBody(ctx);
+    if (has("face")) drawFace(ctx);
+    if (has("shoes")) drawShoes(ctx);
+    if (has("bottom")) drawBottom(ctx);
+    if (has("dress")) drawDress(ctx);
+    if (has("top")) drawTop(ctx);
+    if (has("bag") && !(view === "back" && profile.bag?.id === "backpack")) drawBag(ctx);
+    if (has("facial_hair")) drawFacialHair(ctx);
+    if (has("hair")) drawHairFront(ctx);
+    if (has("bag") && view === "back" && profile.bag?.id === "backpack") drawBag(ctx);
+    if (has("accessories")) drawAccessories(ctx);
+    if (profile.performer || profile.wear) paintExtras(ctx, { put, as, asArm, tone });
+    if (santa) {
+      // Tuck the hair under the hat, in the mask the carver uses too.
+      const covered = profile.hair.style === "afro" ? 3 : 4;
+      for (const layer of [g, rec?.tags, rec?.layers.hair]) if (layer) for (let r = 0; r < covered; r++) layer[r].fill(null);
+      for (const layer of rec ? [g, rec.tags, ...Object.values(rec.layers)] : [g]) layer.unshift(...grid(extra));
+      drawSanta(ctx, santa);
+    }
+  } finally {
+    REC = null;
+  }
 
-  // Breathing while idle, a bob on the passing steps while walking.
-  if (motion === "idle" && frame === 1) bob(g, seated ? 31 : 33, 1);
-  if (motion === "walk" && !seated && (frame === 1 || frame === 4)) bob(g, 34, -1);
+  // Breathing while idle, a bob on the passing steps while walking. Tags and layers move with the drawing.
+  const grids = rec ? [g, rec.tags, ...Object.values(rec.layers)] : [g];
+  if (motion === "idle" && frame === 1) for (const each of grids) bob(each, extra + (seated ? 31 : 33), 1);
+  if (motion === "walk" && !seated && (frame === 1 || frame === 4)) for (const each of grids) bob(each, extra + 34, -1);
 
-  let cells = outlined(proportion(padTop(g), view, seated, profile.height, profile.weight), INK);
+  const shape = (each: Cells) => proportion(padTop(each), view, seated, profile.height, profile.weight);
+  let cells = outline ? outlined(shape(g), INK) : grow(shape(g));
+  let tags = rec ? grow(shape(rec.tags)) : null;
+  let own: Record<string, Cells> = rec
+    ? Object.fromEntries(Object.entries(rec.layers).map(([part, layer]) => [part, grow(shape(layer))]))
+    : {};
+  // The outline's ink belongs to no part.
+  if (tags) for (const [r, row] of cells.entries()) for (const [c, hex] of row.entries()) if (hex) tags[r][c] ||= "ink";
   if (has("wheelchair") && profile.wheelchair.enabled) {
     const behind = grid();
     const front = grid();
@@ -1022,19 +1223,44 @@ export const composeAvatar = (profile: AvatarProfile, options: ComposeOptions = 
       drawChairBack(behind, profile, view);
       drawChairFront(front, profile, view, frame, motion, false);
     }
-    const composed = outlined(padTop(behind), INK);
+    if (extra) {
+      behind.unshift(...grid(extra));
+      front.unshift(...grid(extra));
+    }
+    const bare = grow(padTop(behind));
+    const composed = outline ? outlined(padTop(behind), INK) : bare.map((row) => [...row]);
+    // Chair behind, the person over it, and the front of the chair on top.
+    const chairTags = tags ? composed.map((row, r) => row.map((hex, c) => (hex ? (bare[r][c] ? "chair" : "ink") : null))) : null;
     merge(composed, cells);
-    const pad: Cells = Array.from({ length: H + PAD + 2 }, () => Array.from({ length: W + 2 }, () => null));
+    if (chairTags && tags) merge(chairTags, tags);
+    const pad: Cells = Array.from({ length: H + PAD + extra + 2 }, () => Array.from({ length: W + 2 }, () => null));
     padTop(front).forEach((row, r) => row.forEach((hex, c) => (pad[r + 1][c + 1] = hex)));
     // Solid chair parts get their own outline; tyres are already dark.
-    merge(composed, outlinedSolid(pad));
+    const lid = outline ? outlinedSolid(pad) : pad;
+    merge(composed, lid);
+    if (chairTags) {
+      lid.forEach((row, r) => row.forEach((hex, c) => {
+        if (hex)
+          chairTags[r][c] = pad[r][c] ? "chair" : "ink";
+      }));
+      tags = chairTags;
+      own.chair = bare.map((row) => [...row]);
+      merge(own.chair, pad);
+    }
     cells = composed;
   }
-  if (flip) cells = mirror(cells);
+  if (flip) {
+    cells = mirror(cells);
+    if (tags) {
+      tags = mirror(tags).map((row) => row.map(swapSide));
+      own = Object.fromEntries(Object.entries(own).map(([part, layer]) => [swapSide(part), mirror(layer)]));
+    }
+  }
 
   let lowest = cells.length - 1;
   while (lowest > 0 && cells[lowest].every((c) => c === null)) lowest--;
   const sprite: Sprite = { cells, width: cells[0].length, height: cells.length, anchorX: cells[0].length / 2, anchorY: lowest + 1 };
+  if (tags) sprite.parts = { tags, layers: own };
   if (cache.size > 600) cache.clear();
   cache.set(key, sprite);
   return sprite;

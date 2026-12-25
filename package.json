@@ -1,7 +1,7 @@
 {
   "name": "@chepelcr/tsuru-design-system",
-  "version": "0.2.0",
-  "description": "Tsuru's shared design system: tokens, accessible UI components, the pixel-art engine and the customisable avatar used by Account and the virtual fairs.",
+  "version": "0.3.0",
+  "description": "Tsuru's shared design system: tokens, accessible UI components, the pixel-art engine and the customisable avatar, in pixel art and in 3D, used by Account and the virtual fairs.",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
@@ -11,9 +11,18 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./avatar3d": {
+      "types": "./dist/avatar3d/index.d.ts",
+      "import": "./dist/avatar3d.js"
+    },
+    "./avatar3d/three": {
+      "types": "./dist/avatar3d/three.d.ts",
+      "import": "./dist/avatar3d-three.js"
+    },
     "./styles.css": "./dist/styles.css",
     "./tokens.css": "./dist/tokens.css",
-    "./avatar-catalog.json": "./dist/avatar-catalog.json"
+    "./avatar-catalog.json": "./dist/avatar-catalog.json",
+    "./avatar3d-tuning.json": "./dist/avatar3d-tuning.json"
   },
   "files": [
     "dist"
@@ -46,7 +55,8 @@
   },
   "peerDependencies": {
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "three": ">=0.160.0"
   },
   "devDependencies": {
     "@testing-library/react": "16.3.0",
@@ -57,9 +67,15 @@
     "jsdom": "25.0.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "three": "0.186.1",
     "typescript": "5.6.3",
     "vite": "^5.4.19",
     "vitest": "2.1.9"
   },
-  "packageManager": "pnpm@10.33.2"
+  "packageManager": "pnpm@10.33.2",
+  "peerDependenciesMeta": {
+    "three": {
+      "optional": true
+    }
+  }
 }

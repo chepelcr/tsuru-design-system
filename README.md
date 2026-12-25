@@ -9,8 +9,8 @@ engine and the customisable avatar. It follows the sketches approved on
 ```bash
 pnpm install
 pnpm dev     # demo page at http://127.0.0.1:5180 (tokens, components, avatar matrix)
-pnpm test    # schema, migration and composer tests
-pnpm build   # dist/: ESM bundle, .d.ts, styles.css, tokens.css, avatar-catalog.json
+pnpm test    # schema, migration, composer and 3D tests
+pnpm build   # dist/: ESM bundle, .d.ts, styles.css, tokens.css, avatar-catalog.json, avatar3d-tuning.json
 ```
 
 ## Use it in an app
@@ -20,7 +20,7 @@ import "@chepelcr/tsuru-design-system/styles.css"; // tokens + components, once 
 import { AvatarEditor, AvatarPortrait, Button, StatusChip, normalizeAvatar } from "@chepelcr/tsuru-design-system";
 ```
 
-React 18 is a peer dependency. The package is published to GitHub Packages, so the
+React 18 is a peer dependency; `three` is an optional one, needed only by `avatar3d/three`. The package is published to GitHub Packages, so the
 consuming repository needs an `.npmrc` with
 `@chepelcr:registry=https://npm.pkg.github.com` and a token with `read:packages`.
 
@@ -86,3 +86,30 @@ as the foot point on the isometric tile.
 
 Bump `version`, run `pnpm test && pnpm build`, tag `vX.Y.Z` and publish
 (`.github/workflows/publish.yml`, or `npm publish` with a `write:packages` token).
+
+## Avatar in 3D (`src/avatar3d`)
+
+The same person, carved in voxels out of the drawn views (nobody models them twice), with 16 bones and a gait
+whose phase advances with the distance walked. Written for La Ruta del Churchill and shared with it since 0.3.0:
+change it here, never in the game. Two entries, so a page without the character downloads neither:
+
+- `@chepelcr/tsuru-design-system/avatar3d` — pure (no DOM, no Three.js): `composeAvatar`, `carveAvatar`, `gaitPose`,
+  `reachArms`, wheelchair, held things and costumes. `modelFor(profile)` carves once per look and returns `null`
+  until it is ready.
+- `@chepelcr/tsuru-design-system/avatar3d/three` — `createAvatarLayer` (one skinned mesh per person) and
+  `mountTurntable(canvas, { profile, held, walking })`, the turning view of the editors.
+
+`composeAvatar(profile, { parts: true })` adds which body part painted each cell; the carver needs it. `tuning.json`
+holds every measure. Its people are the same for every app, so a change there changes everyone.
+
+An app can sell clothes the catalog does not have. It registers the drawings once, and dresses the profile while it
+draws it; none of it is stored in the account:
+
+```js
+import { defineArt, useCarverWorker } from "@chepelcr/tsuru-design-system/avatar3d";
+defineArt({ kits, wear, performers });
+useCarverWorker(() => new Worker(new URL("./carver.js", import.meta.url), { type: "module" }));
+```
+
+`carver.js` registers the same art and calls `serveCarver(self)`. Without a worker, models are carved in the page, one
+per frame. The comments of the engine are in Spanish, as they came from the game.
