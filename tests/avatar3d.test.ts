@@ -185,3 +185,18 @@ describe("tuning", () => {
     expect(T.swim.lieLiftK >= 0 && T.swim.lieLiftK < 0.3).toBe(true);
   });
 });
+
+describe("far bodies", () => {
+  it("keeps the figure with a fraction of the faces, one bone per vertex", () => {
+    const carved = A.carveAvatar(base) as any;
+    const box = (P: Float32Array) => [0, 1, 2].map((k) => { let a = Infinity, b = -Infinity; for (let i = k; i < P.length; i += 3) { a = Math.min(a, P[i]); b = Math.max(b, P[i]); } return b - a; });
+    let faces = carved.indices.length;
+    (A.farBodies(carved) as any[]).forEach((far, i) => {
+      expect(far.indices.length).toBeLessThan(faces * 0.75);
+      faces = far.indices.length;
+      expect(Math.max(...far.indices)).toBeLessThan(far.skin.length);
+      expect(new Set(far.skin)).toEqual(new Set(carved.skin));
+      box(far.positions).forEach((side, k) => expect(Math.abs(side - box(carved.positions)[k])).toBeLessThan(T.lod.cells[i] * 2));
+    });
+  });
+});

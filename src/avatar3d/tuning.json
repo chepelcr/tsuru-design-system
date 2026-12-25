@@ -1,4 +1,11 @@
 {
+  "lod": {
+    "_note": "LA GENTE DE LEJOS (`lod.js`, `layer.js`): hasta `farM[0]` metros del ojo cada quien va entero; después, con los vértices juntados en cubos de `cells[i]` celdas (una persona mide unas cuarenta). `every`: de a cuántos cuadros da el paso en cada nivel. `holdK`: cuánto más lejos hay que irse para bajar de detalle, y así nadie parpadea en el borde.",
+    "cells": [1.6, 3.2],
+    "farM": [24, 60],
+    "every": [1, 2, 3],
+    "holdK": 1.15
+  },
   "voxel": {
     "_note": "EL TALLADO EN VÓXELES (`voxel.js`): cada parte es frente ∪ espalda ∧ lado ∧ planta, sobre el cuadro 0 de pie y sin contorno. Estas son las decisiones que las vistas no toman solas.",
     "underK": 0.72,

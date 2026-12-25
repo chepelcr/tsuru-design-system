@@ -10,7 +10,9 @@
 import { carveAvatar } from "./voxel.js";
 import { avatarKey } from "../avatar/schema";
 
-const LIMIT = 128; // más que la gente distinta que cabe en una vista 3D (los grupos de `wardrobes` suman ~210)
+// más que la gente distinta que cabe en una vista 3D: en una feria llena son más de doscientos aspectos, y con menos campo que
+// eso cada cuadro soltaba a alguien que se seguía viendo y lo volvía a tallar
+const LIMIT = 384;
 const cache = new Map();        // key → { carved | null, pending: bool, used: frame }
 const queue = [];               // sin worker: lo que falta tallar, en orden
 let worker = null, makeWorker = null;
@@ -47,7 +49,7 @@ function startWorker() {
 function evict() {
   if (cache.size <= LIMIT) return;
   let oldest = null, age = Infinity;
-  for (const [key, e] of cache) if (!e.pending && e.used < age) { age = e.used; oldest = key; }
+  for (const [key, e] of cache) if (!e.pending && e.used < Math.min(age, tick - 2)) { age = e.used; oldest = key; }
   if (oldest) cache.delete(oldest);
 }
 

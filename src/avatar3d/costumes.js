@@ -132,7 +132,7 @@ export function robedBody(carved, look) {
       if (carved.normals[p] < -0.5 || x < -3.5) colors.set(mantle, p);
     }
   }
-  const result = { ...carved, colors, positions };
+  const result = { ...carved, colors, positions, far: undefined };
   dressed.set(ink, result);
   return result;
 }

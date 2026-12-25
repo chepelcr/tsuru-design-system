@@ -18,6 +18,7 @@ export { kitColor, kitOf, wearKit } from "./kits.js";
 export { accessoryGroup, toggleAccessory, toggleWear, wearPieces } from "./wear.js";
 export { performerLook } from "./performers.js";
 export * from "./models.js";
+export { farBodies, fewerFaces } from "./lod.js";
 export { serveCarver } from "./carver.js";
 // the drawing the carver starts from, so a page that only needs the person does not load the components
 export * from "../avatar/schema";

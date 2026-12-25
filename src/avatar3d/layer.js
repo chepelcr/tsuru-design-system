@@ -1,15 +1,14 @@
 // layer.js — LA GENTE DE TSURU EN 3D: UN ESQUELETO POR PERSONA, LA MALLA POR ASPECTO.
 //
-// El modelo tallado (`avatar/voxel.js`, por `avatar/models.js`) se vuelve una geometría INDEXADA con el hueso
-// de cada vértice, compartida por todas las personas que se visten igual. Cada persona es un `SkinnedMesh` con
-// su propio esqueleto de 16 huesos: por cuadro sólo cambian sus rotaciones (`game/gait.js → gaitPose`), así
-// que una persona más cuesta una llamada de dibujo y su sombra, no volver a armar caras.
+// El modelo tallado (`voxel.js`, por `models.js`) se vuelve una geometría INDEXADA con el hueso de cada vértice, compartida por
+// todas las personas que se visten igual. Cada persona tiene su esqueleto de 16 huesos y por cuadro sólo cambian sus rotaciones
+// (`gait.js → gaitPose`); los cuerpos se dibujan juntos (`batch.js`), y de lejos con menos caras (`lod.js`).
 //
 // Las personas se piden por DUEÑO (el objeto que la entrega cada cuadro: el actor del paseo, un peatón): una
 // que no se pidió en este cuadro se esconde, y una que no se pide en un rato se suelta.
 import {
   Frustum, Matrix4, Sphere, Vector3, Bone, BoxGeometry, BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial,
-  Skeleton, SkinnedMesh, SphereGeometry, Uint16BufferAttribute,
+  SphereGeometry, Uint16BufferAttribute,
 } from "three";
 import TUNING from "./tuning.json";
 import { BONES, PARENT, rigOf, statureOf } from "./voxel.js";
@@ -18,6 +17,8 @@ import { costumePieces, costumeReach, heldPieces, heldReach, robedBody } from ".
 import { chairMeshes, seatInChair } from "./wheelchair.js";
 import { modelFor, pumpModels } from "./models.js";
 import { advanceGait, gaitPose, newGait } from "./gait.js";
+import { createPeopleBatch } from "./batch.js";
+import { farBodies } from "./lod.js";
 
 const KEEP_FRAMES = 120;
 const OFFSCREEN_M = 14;   // cuánto fuera del cuadro sigue contando alguien: lo más larga que sale su sombra
@@ -49,26 +50,30 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
   const group = new Group();
   group.name = "avatares";
   parent.add(group);
+  const batch = createPeopleBatch(group, applyLamps(new MeshLambertMaterial({ vertexColors: true }))), LOD = TUNING.lod;
   const shapes = new Map();   // el modelo tallado → { geometry, rig, joints, users }
   const people = new Map();   // dueño → { root, mesh, bones, shape, seen }
   const pose = { rot: new Float32Array(BONES.length * 3), root: [0, 0, 0] };
   const stats = { people: 0, shapes: 0, built: 0 };
   const paints = new Map();   // las tintas lisas de las sillas y las cañas, una por color
   const paint = (hex) => { let m = paints.get(hex); if (!m) { m = applyLamps(new MeshLambertMaterial({ color: new Color(hex) })); paints.set(hex, m); } return m; };
-  let frame = 0, now = 0, looking = false;
-  const view = new Frustum(), viewM = new Matrix4(), near = new Sphere(), eyeAt = new Vector3();
+  let frame = 0, now = 0, looking = false, turns = 0, fresh = false;
+  const view = new Frustum(), viewM = new Matrix4(), near = new Sphere(), eyeAt = new Vector3(), lens = new Vector3();
   const away = (X, Y, Z, r) => looking && !view.intersectsSphere(near.set(eyeAt.set(X, Y, Z), r));
 
   function shapeFor(carved) {
     let s = shapes.get(carved);
     if (!s) {
-      s = { geometry: buildGeometry(carved), rig: rigOf(carved), joints: carved.joints, users: 0, seen: frame };
+      s = { body: carved, rig: rigOf(carved), joints: carved.joints, users: 0, seen: frame };
       shapes.set(carved, s);
       stats.built++;
     }
     s.seen = frame;
     return s;
   }
+
+  /** Con qué detalle va alguien a `m` metros del ojo: 0, entero (`tuning.json → lod`). Para bajar de nivel hay que irse un poco más lejos. */
+  function levelFor(p, m) { let l = 0; while (l < LOD.farM.length && m > LOD.farM[l] * (p.level <= l ? LOD.holdK : 1)) l++; return l; }
 
   function personFor(owner, shape) {
     let p = people.get(owner);
@@ -80,25 +85,18 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
       bones[i].position.set(J[0] - P[0], J[1] - P[1], J[2] - P[2]);
       if (PARENT[i] >= 0) bones[PARENT[i]].add(bones[i]);
     });
-    const mesh = new SkinnedMesh(shape.geometry, material);
-    mesh.add(bones[0]);
-    mesh.bind(new Skeleton(bones));
-    mesh.castShadow = mesh.receiveShadow = true;
-    // su esfera no se mide (serían los huesos de cada cuadro): el cuerpo entero con los brazos abiertos cabe en su alto
-    mesh.boundingSphere = new Sphere(new Vector3(0, shape.rig.tall / 2, 0), shape.rig.tall * 1.1);
     const root = new Group();
     root.rotation.order = "YXZ"; // primero hacia dónde mira, después cuánto se acuesta (el chofer en la curva)
-    root.add(mesh);
-    group.add(root);
+    root.add(bones[0]);
     shape.users++;
-    p = { root, mesh, bones, rest: bones.map((b) => b.position.clone()), shape, seen: frame };
+    p = { root, it: batch.join(), turn: turns++, bones, rest: bones.map((b) => b.position.clone()), shape, seen: frame };
     people.set(owner, p);
     return p;
   }
 
   function drop(owner, p) {
     group.remove(p.root);
-    p.mesh.skeleton.dispose();
+    batch.leave(p.it);
     for (const piece of [...(p.dress || []), ...(p.held || [])]) piece.geometry.dispose();
     dropChair(p);
     dropTowel(p);
@@ -258,7 +256,7 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
     group, stats, away,
     lookFrom(camera) {
       looking = !!camera;
-      if (camera) { camera.updateMatrixWorld(); view.setFromProjectionMatrix(viewM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); }
+      if (camera) { camera.updateMatrixWorld(); lens.setFromMatrixPosition(camera.matrixWorld); fresh = batch.around(lens.x, lens.y, lens.z) || fresh; view.setFromProjectionMatrix(viewM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); }
     },
     begin() { frame++; now = performance.now() / 1000; pumpModels(); },
     /**
@@ -272,7 +270,7 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
       p.seen = frame;
       p.root.visible = o.visible !== false;
       // sólo la silla, vacía (espera a su dueña junto al vehículo): la persona no se dibuja
-      p.mesh.visible = !o.chairOnly;
+      p.show = !o.chairOnly;
       // `heightM` es la coronilla de una persona de estatura media (`voxel.js → crownRows`): la estatura y la
       // complexión de Tsuru, el pelo y el sombrero quedan como los dibujó, sin que nadie se reescale a su tope
       let cellM = o.heightM / shape.rig.crown * statureOf(profile);
@@ -297,7 +295,15 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
       }
       // FUERA DE CÁMARA (con su sombra y todo): ya dio su paso, y no hay para qué posarla
       p.away = away(o.X, o.Y + 1, o.Z, OFFSCREEN_M);
-      if (p.away) { p.root.visible = false; if (p.towel) p.towel.visible = false; return true; }
+      if (p.away) { p.root.visible = false; batch.show(p.it, false); if (p.towel) p.towel.visible = false; return true; }
+      // DE LEJOS, MENOS: el cuerpo con menos caras, y el paso de a varios cuadros (cada quien en su turno); entre uno y otro se corre
+      p.level = looking ? levelFor(p, Math.hypot(o.X - lens.x, o.Y - lens.y, o.Z - lens.z)) : 0;
+      batch.wear(p.it, p.level ? farBodies(shape.body)[p.level - 1] : shape.body);
+      batch.show(p.it, p.root.visible && p.show);
+      const plain = !(o.basis || o.chair || o.dress || o.held || o.rod || o.helmet || o.towel || o.lying || o.jump);
+      if (plain && p.posed === frame - 1 && !fresh && !p.dressed && (frame + p.turn) % LOD.every[p.level]) {
+        batch.slide(p.it, o.X - p.px, o.Y - p.py, o.Z - p.pz); p.px = o.X; p.py = o.Y; p.pz = o.Z; p.posed = frame; return true;
+      }
       const jump = o.jump ? Math.abs(Math.sin((o.ph || 0) * jumpRate)) * o.jump : 0;
       p.root.position.set(o.X, o.Y + jump, o.Z);
       // acostada: un cuarto de vuelta alrededor de su derecha, desde los pies — boca arriba (en su toalla) la cara
@@ -363,24 +369,32 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
       towelOf(p, o.towel, o, cellM * shape.rig.crown);
       rodOf(p, o.rod, shape, o.facing);
       helmetOf(p, o.helmet);
+      // lo que lleva colgado de los huesos sí es parte de la escena; quien no lleva nada no tiene por qué estar en ella
+      p.dressed = !!(p.dress?.length || p.held?.length || p.chair || p.rod || p.helmet);
+      if (p.dressed !== !!p.root.parent) { if (p.dressed) group.add(p.root); else group.remove(p.root); }
+      p.root.updateMatrixWorld(true);
+      batch.pose(p.it, p.bones, shape.joints);
+      p.px = o.X; p.py = o.Y; p.pz = o.Z; p.posed = frame;
       return true;
     },
     /** Muestra o esconde a alguien dibujado ESTE cuadro (el chofer, en primera persona); a quien no se dibujó no
      *  lo vuelve a mostrar: el chofer de cuando ibas manejando se quedaba sentado en el vehículo estacionado. */
-    visible(owner, on) { const p = people.get(owner); if (p) p.root.visible = !!on && p.seen === frame && !p.away; },
+    visible(owner, on) { const p = people.get(owner); if (!p) return; p.root.visible = !!on && p.seen === frame && !p.away; batch.show(p.it, p.root.visible && p.show); },
     end() {
       for (const [owner, p] of people) {
         if (p.seen === frame) continue;
-        p.root.visible = false;
+        p.root.visible = false; batch.show(p.it, false);
         if (p.towel) p.towel.visible = false; // la toalla va aparte de la raíz (no se acuesta con ella)
         if (frame - p.seen > KEEP_FRAMES) drop(owner, p);
       }
       for (const [carved, s] of shapes) {
         if (s.users > 0 || frame - s.seen < KEEP_FRAMES) continue;
-        s.geometry.dispose();
+        for (const body of [s.body, ...(s.body.far || [])]) batch.forget(body);
         shapes.delete(carved);
       }
+      batch.end(); fresh = false;
       stats.people = people.size;
+      stats.pages = batch.pages.length;
       stats.shapes = shapes.size;
     },
   };
