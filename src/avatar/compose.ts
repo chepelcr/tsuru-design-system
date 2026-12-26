@@ -670,7 +670,7 @@ const drawBottom = ({ g, geo, p, view }: Ctx) => {
     fillBox(g, leg.thigh, hexLeg);
     if (id !== "shorts") fillBox(g, leg.shin, hexLeg);
     else if (!geo.seated || view !== "side") fill(g, leg.shin.r0, leg.shin.r0, leg.shin.c0, leg.shin.c1, hexLeg);
-    if (view === "front" && !leg.far) fill(g, leg.thigh.r0, leg.shin.r1, leg.thigh.c1, leg.thigh.c1, dark);
+    if (view === "front" && !leg.far) fill(g, leg.thigh.r0, id === "shorts" ? leg.shin.r0 : leg.shin.r1, leg.thigh.c1, leg.thigh.c1, dark); // the shade ends where the cloth does
   }
   as("hips");
   if (id === "trousers") fill(g, geo.hips.r0, geo.hips.r0, geo.hips.c0, geo.hips.c1, tone(hex, -0.4));

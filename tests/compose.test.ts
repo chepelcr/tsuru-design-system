@@ -122,4 +122,11 @@ describe("altura y peso", () => {
           expect(bottom(cells)).toBe(bottom(composeAvatar({ ...look, height: 0, weight: 0 }, { direction }).cells));
         }
   });
+
+  it("ends the shorts at the knee on the whole leg, with no stripe of cloth down one side", () => {
+    const wear = (color: string) => composeAvatar({ ...DEFAULT_AVATAR, dress: null, bottom: { id: "shorts", color } } as AvatarProfile, { direction: "front", pose: "stand", motion: "idle", frame: 0 }).cells;
+    const red = wear("#d03050"), blue = wear("#3050d0"), cloth = red.map((row, r) => row.filter((c, i) => c !== blue[r][i]).length).filter(Boolean);
+    // both legs, four cells each, down to the very last row
+    expect(cloth.at(-1)).toBe(8);
+  });
 });

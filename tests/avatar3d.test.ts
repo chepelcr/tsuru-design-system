@@ -67,7 +67,7 @@ describe("carving", () => {
       expect(m.joints[A.BONES.indexOf("upperArmR")][2], label).toBeGreaterThan(0);
     }
     // the poses and dances address the first sixteen by number: new bones only go at the end
-    expect(A.BONES).toHaveLength(37);
+    expect(A.BONES).toHaveLength(41);
     expect(A.BONES.slice(0, 16).at(-1)).toBe("footL");
   });
 
@@ -75,7 +75,7 @@ describe("carving", () => {
   it("keeps the default person as it is", () => {
     const m = A.carveAvatar(base) as any;
     const hash = createHash("sha1").update(new Uint8Array(m.positions.buffer)).update(new Uint8Array(m.colors.buffer)).digest("hex");
-    expect(hash.slice(0, 12)).toMatchInlineSnapshot(`"9966c8238968"`);
+    expect(hash.slice(0, 12)).toMatchInlineSnapshot(`"5a29fa97e99e"`);
   });
 
   it("plants the hands where it is asked to", () => {
@@ -371,5 +371,12 @@ describe("skirts", () => {
     for (const over of [{ dress: null, bottom: { id: "skirt" } }, ...catalog.slots.dress.map((d) => ({ top: null, bottom: null, dress: { id: d.id } }))]) {
       const L = legOf(over); expect(L.thigh.front).toBeLessThan(bare.thigh.front + 0.6); expect(L.shin.front).toBeLessThan(bare.shin.front + 0.6);
     }
+  });
+  it("hang while walking and go with the thighs only when sitting", () => {
+    const B = A.BONES as string[], pose = A.restPose() as any, z = (b: string) => pose.rot[B.indexOf(b) * 3 + 2];
+    pose.rot[B.indexOf("thighR") * 3 + 2] = 0.5; pose.rot[B.indexOf("thighL") * 3 + 2] = -0.5; A.drapeSkirt(pose);
+    expect(Math.abs(z("skirtR"))).toBeLessThan(0.15); expect(Math.abs(z("skirtL"))).toBeLessThan(0.15);
+    for (const s of ["R", "L"]) { pose.rot[B.indexOf("thigh" + s) * 3 + 2] = 1.5; pose.rot[B.indexOf("shin" + s) * 3 + 2] = -1.5; }
+    A.drapeSkirt(pose); expect(z("skirtR")).toBeCloseTo(1.5, 5); expect(z("skirtR") + z("skirtTipR")).toBeCloseTo(0, 5);
   });
 });

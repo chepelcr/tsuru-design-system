@@ -56,12 +56,33 @@ export function rotBetween(a, b) {
 }
 
 /**
+ * LA FALDA CUELGA, NO CAMINA: con las dos piernas adelante (sentada) acompaña a los muslos y cae de la rodilla; andando apenas se mece
+ * `skirt.sway` de cada paso, y sólo un paso más grande que `skirt.loose` la empuja. Sale siempre de las piernas: ninguna postura la escribe.
+ * Sentada se aplasta (`lapK`) contra los muslos: por debajo queda sobre el asiento y no adentro, y en la orilla cae pegada a la canilla.
+ */
+const SK = TUNING.voxel.body.skirt, LEGS = ["R", "L"].map((s) => [B[`skirt${s}`], B[`thigh${s}`]]);
+export function drapeSkirt(pose) {
+  // (al andar los dos muslos van a ratos un poco adelante: eso no es estar sentada)
+  const r = pose.rot, up = Math.min(r[LEGS[0][1] * 3 + 2], r[LEGS[1][1] * 3 + 2]), k = Math.max(0, Math.min(1, (up - SK.sitFrom) / 0.6)), sit = k * k * (3 - 2 * k), lap = Math.max(0, up) * sit, flat = 1 + (SK.lapK - 1) * sit;
+  if (sit > 0) pose.scale ??= new Float32Array(BONES.length * 3).fill(1);
+  for (const [b, t] of LEGS) {
+    // (la punta hereda lo aplastado de arriba, que doblada en la rodilla sería su largo: se lo devuelve)
+    if (pose.scale) { pose.scale[b * 3] = pose.scale[b * 3 + 3] = flat; pose.scale[b * 3 + 4] = 1 / flat; }
+    const own = r[t * 3 + 2] - lap, a = Math.abs(own), sway = Math.sign(own) * (Math.min(a, SK.loose) * SK.sway + Math.max(0, a - SK.loose));
+    r[b * 3] = r[t * 3] * sit; r[b * 3 + 1] = r[t * 3 + 1] * sit; r[b * 3 + 2] = lap + sway;
+    r[b * 3 + 3] = r[t * 3 + 3] * sit; r[b * 3 + 4] = r[t * 3 + 4] * sit; r[b * 3 + 5] = (r[t * 3 + 5] || 0) * sit - sway * 0.5 * (1 - sit);
+    const f = pose.offset?.[t + 1]; if (f) pose.offset[b + 1] = [f[0] * sit, f[1] * sit];
+  }
+}
+
+/**
  * Los huesos posados: `M[b]` (giro y escala) y `T[b]` llevan un punto en reposo (celdas) a `M[b]·(v − J_b) + T[b]`.
  * `pose.offset[b]` = [x, y] corre el arranque de un hueso en el marco de su padre, y `pose.fit[b]` = [k, o] acomoda a lo largo SÓLO la
  * piel de ese hueso (las piernas de quien va sentado, `gait.js → legBox`): sus hijos no lo heredan. `at[b]` es la articulación.
  * `R[b]` es el giro solo, para quien necesite el marco de un hueso sin su estiramiento.
  */
 export function boneMatrices(joints, pose) {
+  drapeSkirt(pose);
   const n = BONES.length, M = new Array(n), R = new Array(n), T = new Array(n), S = pose.scale, at = T.slice();
   for (const b of BONE_ORDER) {
     const p = PARENT[b], Rl = rotXYZ(pose.rot[b * 3] || 0, pose.rot[b * 3 + 1] || 0, pose.rot[b * 3 + 2] || 0), J = joints[b];

@@ -12,7 +12,7 @@ import {
 } from "three";
 import TUNING from "./tuning.json";
 import { BONES, PARENT, rigOf, statureOf } from "./voxel.js";
-import { holdCells, reachArms } from "./skeleton.js";
+import { drapeSkirt, holdCells, reachArms } from "./skeleton.js";
 import { costumePieces, costumeReach, heldPieces, heldReach, robedBody } from "./costumes.js";
 import { chairMeshes, seatInChair } from "./wheelchair.js";
 import { modelFor, pumpModels } from "./models.js";
@@ -45,7 +45,7 @@ export function buildGeometry(carved) {
 const bf = new Vector3(), bu = new Vector3(), bs = new Vector3(), bm = new Matrix4();   // el marco de quien va en un asiento
 const turned = new Quaternion(), carried = new Matrix4(), stood = new Matrix4();
 function basisOf({ f, up }) { bf.set(f[0], f[2], f[1]); bu.set(up[0], up[2], up[1]); return turned.setFromRotationMatrix(bm.makeBasis(bf, bu, bs.crossVectors(bf, bu))); }
-const LEGS = ["shinR", "footR", "shinL", "footL"].map((b) => BONES.indexOf(b));
+const LEGS = ["shinR", "footR", "shinL", "footL", "skirtTipR", "skirtTipL"].map((b) => BONES.indexOf(b));
 
 /** `jumpRate`: how fast someone who jumps goes up and down (radians per unit of `o.ph`). */
 export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 } = {}) {
@@ -353,6 +353,7 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
       heldOf(p, o.held, carved);
       // la comida va con la mano que se la lleva a la boca
       if (o.held?.food) { const h = heldReach(carved, o.held, o.bite); for (const m of p.held) m.position.set(...h.R.map((v, i) => v - h.from[i])); }
+      drapeSkirt(pose);
       const S = pose.scale;
       for (let i = 0; i < BONES.length; i++) {
         p.bones[i].rotation.set(pose.rot[i * 3], pose.rot[i * 3 + 1], pose.rot[i * 3 + 2]);

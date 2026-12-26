@@ -266,13 +266,17 @@ export function legBox(out, rig, t, A, B, k = 1) {
   // cuánto pasa cada caja de la rodilla para cerrar justo en la esquina de afuera, según lo doblada que va
   const turn = Math.abs(out.rot[(t + 1) * 3 + 2]), corner = (own, other) => (turn < 0.02 ? 0 : Math.max(0, (other - own * Math.abs(Math.cos(turn))) / Math.max(0.2, Math.sin(turn))));
   const a = rig.hip - rig.knee, b = rig.knee - rig.ankle, L = rig.leg; if (!L) return;
+  // con pantaloneta la canilla es más delgada que la tela: la rodilla queda por dentro, y la tela la tapa hasta el frente
+  const slim = L.under == null && L.thigh.front - L.shin.front > 0.05 ? 0.2 : 0;
   const between = (up, down, top, low) => { const s = (top + low) / (up + down); return [s, top - s * up]; };
   Object.assign((out.offset ??= {}), { [t + 1]: [0, a - A], [t + 2]: [0, b - B] });
   Object.assign((out.fit ??= {}), {
     // la cadera baja al ras del muslo y él arranca adentro de ella: por detrás se ve un solo bloque recto
     ...(k && L.hips.down ? { 0: between(L.hips.up, L.hips.down, L.hips.up, mix(L.hips.down, L.thigh.back + rig.hipsAt, k)) } : null),
-    [t]: between(L.thigh.up, L.thigh.down, mix(L.thigh.up, G.seat.insideCells, k), A + corner(L.thigh.front, L.shin.front)),
-    [t + 1]: between(L.shin.up, L.shin.down, corner(L.shin.front, L.thigh.front), B + L.shin.down - b),
+    [t]: between(L.thigh.up, L.thigh.down, mix(L.thigh.up, G.seat.insideCells, k), A + corner(L.thigh.front, L.shin.front) + slim),
+    // la tela de la falda llega acostada hasta la orilla de la rodilla, y de ahí cae
+    [t === 10 ? 37 : 39]: [mix(1, (A + TUNING.voxel.body.skirt.kneeCells) / Math.max(1, a - 1), k), 0],
+    [t + 1]: L.under != null ? between(L.under, L.shin.down, L.under, B + L.shin.down - b) : between(L.shin.up, L.shin.down, corner(L.shin.front, L.thigh.front) - slim, B + L.shin.down - b),
   });
 }
 

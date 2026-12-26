@@ -78,7 +78,7 @@ function solid(m, size, votes) {
 /**
  * La malla `m` en cubitos. `sizeOf(hueso)`: 1 o 2 cubitos por celda del dibujo, según de qué parte es. `shell`: además de lo macizo, lo
  * que la superficie toca (lo delgado: una cadena, una correa, un ala). `free(p)`: verdadero donde un cubito sobra. `paint(p, dir, color, hueso)`:
- * retoca el color. `grow(hueso, orden)`: cuánto se abre una pieza para no quedar en el mismo plano que la de adentro.
+ * retoca el color. `bone(y, z, hueso)`: a qué huesos va un punto, o nada para dejarle el suyo. `grow(hueso, orden)`: cuánto se abre una pieza para no quedar en el mismo plano que la de adentro.
  */
 export function pixelate(m, opts = {}) {
   if (!m?.indices?.length) return m;
@@ -98,7 +98,7 @@ function pieces(m) {
   const of = new Map(); for (let t = 0; t < m.indices.length; t += 3) { const r = find(m.indices[t]); let q = of.get(r); if (!q) of.set(r, q = []); q.push(m.indices[t], m.indices[t + 1], m.indices[t + 2]); }
   return [...of.values()].map((indices) => ({ ...m, indices }));
 }
-function blocks(m, { sizeOf = () => 1, shell = false, free = null, paint = null, grow = null } = {}, order = 0) {
+function blocks(m, { sizeOf = () => 1, shell = false, free = null, paint = null, grow = null, bone = null } = {}, order = 0) {
   // toda la pieza va del tamaño del hueso que más la mueve
   const main = (() => { const n = new Map(); for (const i of m.indices) n.set(m.skin[i], (n.get(m.skin[i]) || 0) + 1); return [...n].sort((a, b) => b[1] - a[1])[0][0]; })(), big = sizeOf(main) === 1;
   const pts = sample(m, big ? 0.5 : 0.3), near = finder(pts), cells = new Map(); // de medio cubito cada una
@@ -111,7 +111,7 @@ function blocks(m, { sizeOf = () => 1, shell = false, free = null, paint = null,
   }
   // las caras a la vista: una por cubito, cada una de un solo color
   const P = [], N = [], C = [], S = [], S2 = [], W = [], I = [], bones = new Map(), done = new Set(), rigid = new Map();
-  const boneAt = (c) => { const id = key(...c); let s = bones.get(id); if (!s) { const v = pts.v[near(c[0] / 2, c[1] / 2, c[2] / 2)]; bones.set(id, s = { b1: m.skin[v], b2: m.skin2 ? m.skin2[v] : m.skin[v], w: m.blend ? m.blend[v] : 0 }); } return s; };
+  const boneAt = (c) => { const id = key(...c); let s = bones.get(id); if (!s) { const v = pts.v[near(c[0] / 2, c[1] / 2, c[2] / 2)]; bones.set(id, s = bone?.(c[1] / 2, c[2] / 2, m.skin[v]) || { b1: m.skin[v], b2: m.skin2 ? m.skin2[v] : m.skin[v], w: m.blend ? m.blend[v] : 0 }); } return s; };
   for (const g of cells.values()) for (let d = 0; d < 6; d++) {
     const D = DIRS[d]; const next = [g[0] + D[0], g[1] + D[1], g[2] + D[2]]; if (cells.has(key(...next)) || free?.(next.map((q) => (q + 0.5) / 2))) continue; // lo que da a un hueco tapado no se dibuja
     const ax = d >> 1, u = (ax + 1) % 3, v = (ax + 2) % 3; let at = g, len = 1;

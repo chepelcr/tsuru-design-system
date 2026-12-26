@@ -181,7 +181,7 @@
       },
       "belly": {"cells": 3.4, "at": 0.7, "spread": 0.55},
       "neck": {"deepFat": 0.12, "backFat": 0.9, "k": 0.95},
-      "hips": {"exp": 4, "width": [[0, 1.04], [1, 1.04]], "depth": 1.04, "glute": 0.55, "crotch": 0.9},
+      "hips": {"tuck": 0.7, "exp": 4, "width": [[0, 1.04], [1, 1.04]], "depth": 1.04, "glute": 0.55, "crotch": 0.9},
       "leg": {"exp": 6, "minHalf": 1.2, "kneeCells": 1, "cloth": 1.02, "skin": 0.94},
       "arm": {
         "half": 1.2,
@@ -192,7 +192,7 @@
         "cloth": [[0, 1.2], [0.5, 1.1], [1, 1.04], [2, 1.0]],
         "skin": [[0, 1.06], [0.45, 0.98], [1, 0.82], [1.35, 0.88], [2, 0.64]]
       },
-      "skirt": {"exp": 2.3, "follow": 0.3, "lap": 0.92},
+      "skirt": {"exp": 2.3, "midCells": 3, "longCells": 4, "trainCells": 2.4, "sway": 0.22, "loose": 0.6, "lapK": 0.46, "sitFrom": 0.5, "kneeCells": 2.3},
       "hand": {
         "k": 1.12,
         "turnDeg": 32,
@@ -253,7 +253,7 @@
       "_note": "EL PELO ENVUELVE LA CABEZA (`voxel.js → wrapHair`). De costado Tsuru dibuja el pelo detrás de la oreja y de frente el flequillo y los mechones a los lados de la cara; cruzadas tal cual, la cara quedaba como un bloque de piel por delante del pelo y la frente asomaba delante del flequillo. Donde el frente cruza la cara con pelo, el pelo llega hasta la frente; donde sólo lo tiene a los lados (o encima de la oreja), cae por los costados hasta `faceCells` celdas de la cara y tapa la oreja: así el flequillo queda sólo al frente y no como una banda alrededor de la cabeza con la mejilla descubierta debajo.",
       "faceCells": 2
     },
-    "pixels": {
+    "pixels": {"cuffK": -0.05, 
       "toes": {
         "_note": "LOS DEDOS, PINTADOS (`voxel.js → toesOf`), en celdas desde el eje del pie hacia el dedo gordo: `lines` las rayitas entre dedo y dedo, `from` desde dónde (medido del nudillo), `lineK` cuánto más oscuras que la piel. La sandalia de dedo: `post` el poste, `gapAt` entre qué dedos, `vSlope` cuánto se abre la V y `vCells` hasta dónde llega.",
         "lines": [0.25, -0.75, -1.75],
