@@ -61,7 +61,7 @@ describe("carving", () => {
       const m = A.carveAvatar(profile) as any;
       const triangles = m.indices.length / 3;
       expect(triangles, label).toBeGreaterThan(300);
-      expect(triangles, label).toBeLessThan(10500);
+      expect(triangles, label).toBeLessThan(11500);
       expect(m.positions.every(Number.isFinite), label).toBe(true);
       expect(Math.max(...m.skin), label).toBeLessThan(A.BONES.length);
       expect(m.joints[A.BONES.indexOf("upperArmR")][2], label).toBeGreaterThan(0);
@@ -75,14 +75,14 @@ describe("carving", () => {
   it("keeps the default person as it is", () => {
     const m = A.carveAvatar(base) as any;
     const hash = createHash("sha1").update(new Uint8Array(m.positions.buffer)).update(new Uint8Array(m.colors.buffer)).digest("hex");
-    expect(hash.slice(0, 12)).toMatchInlineSnapshot(`"7c6b828fd5d8"`);
+    expect(hash.slice(0, 12)).toMatchInlineSnapshot(`"dc1e9da4a425"`);
   });
 
   it("plants the hands where it is asked to", () => {
     const carved = A.carveAvatar(base) as any;
     const pose = A.gaitPose(A.newGait(), { ...(A.rigOf(carved) as any), cellM: 0.05 });
     const held = { cane: "wood", lantern: null };
-    const reach = A.heldReach(carved, held) as any;
+    const reach = { ...(A.heldReach(carved, held) as any), hold: undefined };
     A.reachArms(pose, carved.joints, reach);
     const { T: at } = A.boneMatrices(carved.joints, pose) as any;
     expect(Math.hypot(...[0, 1, 2].map((i) => at[A.BONES.indexOf("handR")][i] - reach.R[i]))).toBeLessThan(0.6);
@@ -186,25 +186,50 @@ describe("registered art", () => {
 });
 
 // A misspelt name in the tuning does not fail, it is ignored: a part that never paints over another, a bag on no bone.
+describe("what is worn and held", () => {
+  const J = Object.fromEntries(A.BONES.map((b: string, i: number) => [b, i]));
+  it("wears a drum whose skin faces up, in front of the body", () => {
+    const { drum } = A.carveAvatar({ ...base, accessories: [{ id: "drum", color: "#b52039" }] } as any) as any;
+    expect(drum.ax[1]).toBeGreaterThan(0.9);
+    expect(drum.at[0]).toBeGreaterThan(drum.r);
+    expect((A.carveAvatar(base) as any).drum).toBeNull();
+  });
+
+  it("has solid hands: their faces look out", () => {
+    const m = A.carveAvatar(base) as any;
+    for (const s of ["R", "L"]) {
+      const bones = new Set([`hand${s}`, `index${s}`, `indexTip${s}`, `fingers${s}`, `fingersTip${s}`, `thumb${s}`].map((b) => J[b])), o = m.joints[J[`fingers${s}`]];
+      let volume = 0; for (let i = 0; i < m.indices.length; i += 3) { const t = [...m.indices.subarray(i, i + 3)] as number[]; if (!t.every((v) => bones.has(m.skin[v]))) continue; const [a, b, c] = t.map((v) => [0, 1, 2].map((k) => m.positions[v * 3 + k] - o[k])); volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6; }
+      expect(volume, s).toBeGreaterThan(1.5);
+    }
+  });
+
+  it("closes the fist around a pole: it runs through the palm, along the thumb", () => {
+    const { joints } = A.carveAvatar(base) as any, at = [6, joints[J.neck][1] - 6, 10.5];
+    for (const [s, sign] of [["R", 1], ["L", -1]] as const) {
+      const pole = [at[0], at[1], at[2] * sign], pose = A.reachArms(A.restPose(), joints, { [s]: pole, hold: { [s]: { along: [0, 1, 0], r: 0.5 } } } as any);
+      const { R, T } = A.boneMatrices(joints, pose), h = J[`hand${s}`], gap = Math.hypot(T[h][0] - pole[0], T[h][2] - pole[2]);
+      expect(gap).toBeGreaterThan(1); expect(gap).toBeLessThan(2.6);
+      const turn = A.TUNING.voxel.body.hand.turnDeg * Math.PI / 180, thumb = A.apply3(R[h], Math.cos(turn), 0, -sign * Math.sin(turn));
+      expect(thumb[1]).toBeGreaterThan(0.99);
+    }
+  });
+});
+
 describe("tuning", () => {
   const code = readFileSync("src/avatar3d/voxel.js", "utf8");
   const groups = [...code.matchAll(/\{ id: "([\w.]+)", parts:/g)].map((m) => m[1]);
   const headGroups = [...code.matchAll(/\{ id: "([\w.]+)", parts: \[[^\]]*\], bone: "head"/g)].map((m) => m[1]);
   const ids = (slot: keyof typeof catalog.slots) => catalog.slots[slot].map((e) => e.id);
 
-  it("names groups, parts, bags and bones that exist", () => {
+  it("names groups, parts and bags that exist", () => {
     const parts = ["head", "face", "neck", "torso", "hips", "skirt", "hair", "bag", ...ids("accessory").map((id) => `acc.${id}`)];
     for (const [, plan] of rows(T.voxel.plan)) expect(plan.exp >= 2 && plan.slack >= 1 && plan.minHalf >= 1).toBe(true);
     for (const [group, list] of rows(T.voxel.paintOver)) {
       expect(groups).toContain(group);
       for (const part of list) expect(parts).toContain(part);
     }
-    for (const [bag, spec] of rows(T.voxel.bags)) {
-      expect(ids("bag").filter((id) => id !== "backpack")).toContain(bag);
-      expect(["front", "center", "arm"]).toContain(spec.depth);
-      expect(spec.cells).toBeGreaterThanOrEqual(1);
-      if (spec.bone) expect(A.BONES).toContain(spec.bone);
-    }
+    for (const id of ["backpack", "crossbody", "tote", "handbag"]) expect(ids("bag")).toContain(id);
   });
 
   it("carves fine only what hangs from the head", () => {
@@ -252,8 +277,8 @@ describe("tuning", () => {
 
   it("fits robes, veils, helmets and swimmers", () => {
     const K = T.costumes;
-    expect(0 < K.robe.fit && K.robe.fit <= K.robe.hemFit && K.robe.hemFit <= 1).toBe(true);
-    expect(0 < K.robe.chestDepth && K.robe.chestDepth <= K.robe.fit && K.robe.elbowOut > 0.55).toBe(true);
+    expect(K.robe.elbowOut).toBeGreaterThan(0.55);
+    expect(K.cape.lift > 0 && K.cape.armGap > 1 && K.cape.hemHalf > 0).toBe(true);
     expect(K.veil.radiusCells).toBeGreaterThan(K.headCells / 2 + 1.5);
     expect(T.helmet3d.radiusCells > 0 && T.helmet3d.liftCells > 0).toBe(true);
     expect(T.swim.lieLiftK >= 0 && T.swim.lieLiftK < 0.3).toBe(true);

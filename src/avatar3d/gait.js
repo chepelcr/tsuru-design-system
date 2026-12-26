@@ -78,7 +78,7 @@ export function gaitPose(st, rig, out = restPose(), opts = {}) {
   out.root[0] = out.root[1] = out.root[2] = 0;
   out.legs = null;
   const a = rig.hip - rig.knee, b = rig.knee - rig.ankle, L = a + b;
-  const G0 = G.idle.grip + (G.run.grip - G.idle.grip) * smooth(clamp((st.speed - 2) / 1.6, 0, 1)); curlHand(rot, "R", G0); curlHand(rot, "L", G0);
+  const G0 = G.idle.grip + (G.run.grip - G.idle.grip) * smooth(clamp((st.speed - 2) / 1.6, 0, 1)); curlHand(rot, "R", Math.max(G0, rig.grips?.R || 0)); curlHand(rot, "L", Math.max(G0, rig.grips?.L || 0));
   if (opts.seated) { seatPose(rig, out, a, b, opts.feet); armsPose(rot, opts.arms, st.t, opts.ph); swayHair(st, rot, 0); return out; }
   // quien va montado se mueve con su montura, no con sus pies: sentado, el paso se apaga entero (piernas, brazos y rebote)
   legsAndArms(opts.rider ? { ...st, speed: st.speed * (1 - opts.rider.seated) } : st, rig, out, a, b, L);

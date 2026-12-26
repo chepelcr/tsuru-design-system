@@ -10,6 +10,7 @@
 import TUNING from "./tuning.json";
 import { BONES } from "./voxel.js";
 import { lanternMeshes, LANTERN_HEIGHT_CELLS } from "./lantern3d.js";
+import { sculptCape, sculptVeil } from "./gear.js";
 import { GIFT_LEVELS, SEAL_Y, SEAL_R } from "./gifts.js";
 
 const K = TUNING.costumes;
@@ -34,37 +35,6 @@ export function mesh() {
   m.quad2 = (a, b, c, d, out, inn) => { m.tri(a, b, c, out); m.tri(a, c, d, out); m.tri(a, c, b, inn); m.tri(a, d, c, inn); };
   m.quad = (a, b, c, d, color) => { m.tri(a, b, c, color); m.tri(a, c, d, color); };
   return m;
-}
-
-/**
- * UNA LÁMINA ALREDEDOR DEL CUERPO, de `y0` a `y1`: a cada altura una elipse de semiejes (adelante `rx`,
- * de lado `rz`) que va de abajo (`r0`) a arriba (`r1`), y abierta al frente medio ángulo `open` (abajo
- * `open0`, arriba `open1`). El ángulo cuenta desde adelante (+X).
- */
-function shell(m, { y0, y1, r0, r1, open0, open1, rows = 6, cols = 18, out, inn }) {
-  const at = (j, i) => {
-    const t = j / rows, y = y0 + (y1 - y0) * t, rx = r0[0] + (r1[0] - r0[0]) * t, rz = r0[1] + (r1[1] - r0[1]) * t;
-    const open = open0 + (open1 - open0) * t;
-    const a = open + (TAU - 2 * open) * (i / cols);
-    return [rx * Math.cos(a), y, rz * Math.sin(a)];
-  };
-  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-    // los vértices en el orden que deja la normal hacia afuera
-    m.quad2(at(j, i), at(j + 1, i), at(j + 1, i + 1), at(j, i + 1), out, inn);
-  }
-}
-
-/**
- * UN CASQUETE DE ESFERA alrededor de `c`, de radio `r`, desde el ángulo `lat0` hasta `lat1` (radianes desde arriba),
- * con sus dos caras; abierto al frente medio ángulo `open` (0: cerrado). Las filas bajan, así que el orden de los
- * vértices es el que deja la normal hacia afuera.
- */
-function dome(m, { c, r, lat0 = 0, lat1, open = 0, rows = 5, cols = 20, out, inn }) {
-  const at = (j, i) => {
-    const lat = lat0 + ((lat1 - lat0) * j) / rows, a = open + ((TAU - 2 * open) * i) / cols;
-    return [c[0] + r * Math.sin(lat) * Math.cos(a), c[1] + r * Math.cos(lat), c[2] + r * Math.sin(lat) * Math.sin(a)];
-  };
-  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) m.quad2(at(j, i), at(j, i + 1), at(j + 1, i + 1), at(j + 1, i), out, inn);
 }
 
 /** Un anillo (aro, corona) en el plano horizontal a la altura `y`: de radio `r`, alto `h` y grueso `w`. */
@@ -104,36 +74,30 @@ function crownSeat(carved) {
     back = Math.min(back, x); front = Math.max(front, x);
   }
   return {
-    y: top + 0.04, r: K.crown.radiusCells, depthK: K.crown.depthK,
+    y: top - K.crown.sinkCells, r: K.crown.radiusCells, depthK: K.crown.depthK,
     cx: (front + back) / 2, cz: (left + right) / 2,
   };
 }
 
 const robes = new WeakMap();
-const trunk = new Set([B.spine, B.chest, B.clavicleR, B.clavicleL]);
-const armBones = new Set([B.upperArmR, B.lowerArmR, B.upperArmL, B.lowerArmL]);
+const armBones = new Set([B.upperArmR, B.lowerArmR, B.upperArmL, B.lowerArmL]), handBones = new Set([B.handR, B.handL]);
 
-/** La túnica, las mangas y el manto comparten la superficie del vestido tallado. */
+/** La túnica es el vestido tallado con las mangas de su tinta; el manto, una tela aparte que cae de los hombros. */
 export function robedBody(carved, look) {
   let dressed = robes.get(carved);
   if (!dressed) robes.set(carved, dressed = new Map());
   const ink = look.robe[1] + look.mantle;
   if (dressed.has(ink)) return dressed.get(ink);
-  const colors = carved.colors.slice(), positions = carved.positions.slice();
-  const sleeve = rgb(look.robe[1]), mantle = rgb(look.mantle), waist = carved.joints[B.hips][1];
-  for (let i = 0; i < carved.skin.length; i++) {
-    const bone = carved.skin[i], p = i * 3;
-    if (armBones.has(bone)) colors.set(sleeve, p);
-    if (bone === B.hips || trunk.has(bone)) {
-      const x = positions[p], y = positions[p + 1];
-      const skirt = Math.max(0, 1 - y / waist);
-      const fit = K.robe.fit + (K.robe.hemFit - K.robe.fit) * skirt;
-      positions[p] *= K.robe.chestDepth + (K.robe.hemFit - K.robe.chestDepth) * skirt;
-      positions[p + 2] *= fit;
-      if (carved.normals[p] < -0.5 || x < -3.5) colors.set(mantle, p);
-    }
+  const colors = carved.colors.slice(), sleeve = rgb(look.robe[2]);
+  // las mangas llegan a la muñeca: lo del antebrazo que se mezcla con la mano se queda de piel
+  for (let i = 0; i < carved.skin.length; i++) if (armBones.has(carved.skin[i]) && !(carved.skin2 && handBones.has(carved.skin2[i]) && carved.blend[i] > 60)) colors.set(sleeve, i * 3);
+  let result = { ...carved, colors, far: undefined };
+  if (!look.veil) {
+    const cape = sculptCape(carved, rgb(look.mantle), B, K.cape), nv = carved.skin.length;
+    const cat = (a, b) => { const out = new a.constructor(a.length + b.length); out.set(a); out.set(b, a.length); return out; };
+    for (const k of ["positions", "normals", "colors", "skin", "skin2", "blend"]) result[k] = cat(result[k], cape[k]);
+    result.indices = cat(carved.indices, cape.indices.map((v) => v + nv));
   }
-  const result = { ...carved, colors, positions, far: undefined };
   dressed.set(ink, result);
   return result;
 }
@@ -400,21 +364,10 @@ export function costumePieces(carved, look, inks) {
     out.push({ bone, mesh: m, unlit });
   };
   if (look.veil) {
-    // EL VELO, SOBRE EL PELO: una cúpula centrada en la cabeza, más ancha que la cabeza y el pelo, cerrada arriba y
-    // abierta a la cara; de su borde cae por la espalda hasta pasar los hombros, un poco más ancha abajo
-    const V = K.veil, hc = [at("head")[0], headBase + K.headCells / 2, at("head")[2]], R = V.radiusCells;
-    const faceLat = (V.faceLatDeg * Math.PI) / 180, open = (V.openDeg * Math.PI) / 180;
-    piece("head", (m) => {
-      dome(m, { c: hc, r: R, lat1: faceLat, out: mantle, inn: dim(mantle, 0.8) });
-      dome(m, { c: hc, r: R, lat0: faceLat, lat1: Math.PI / 2, open, rows: 3, out: mantle, inn: dim(mantle, 0.8) });
-      const from = m.positions.length;
-      shell(m, {
-        y0: headBase - V.dropCells, y1: hc[1], r0: [R * V.flare, R * V.flare], r1: [R, R], open0: open, open1: open,
-        rows: 4, out: mantle, inn: dim(mantle, 0.8),
-      });
-      // la cola cuelga del borde de la cúpula: centrada en la cabeza, no en el eje del cuerpo
-      for (let i = from; i < m.positions.length; i += 3) { m.positions[i] += hc[0]; m.positions[i + 2] += hc[2]; }
-    });
+    // EL VELO, SOBRE EL PELO: se ajusta a la cabeza, se recoge en la nuca y cae en pliegues sobre los hombros
+    const j = r("head"), m = sculptVeil([j[0], headBase + K.headCells / 2, j[2]], headBase, mantle, K.veil);
+    for (let i = 0; i < m.positions.length; i += 3) for (let k = 0; k < 3; k++) m.positions[i + k] -= j[k];
+    out.push({ bone: "head", mesh: m, unlit: false });
   }
   if (look.crown) {
     const C = K.crown;
@@ -443,15 +396,17 @@ export function costumePieces(carved, look, inks) {
   return out;
 }
 
+const STAFF_HOLD = { R: { along: [0, 1, 0], r: K.staff.radiusCells } };
+
 /**
  * ADÓNDE VAN LAS MANOS con ese traje, en celdas del marco de la persona: a los costados de la ofrenda, la
  * derecha al bastón, juntas al pecho para rezar, o abiertas (el ángel). null: las de su pose.
  */
 export function costumeReach(carved, look) {
   const J = carved.joints, neck = J[B.neck][1];
-  const pose = (R, L) => ({ R, L, elbowOut: K.robe.elbowOut });
-  if (look.gift) { const [gx, gy] = K.gift.atCells, w = K.gift.sizeCells[2] / 2 + 0.6; return pose([gx, neck - gy, w], [gx, neck - gy, -w]); }
-  if (look.staff) { const [sx, sz] = K.staff.atCells; return pose([sx, neck - K.staff.gripDownCells, sz], [K.pray.forwardCells, neck - K.pray.downCells, -1]); }
+  const pose = (R, L, on) => ({ R, L, on, elbowOut: K.robe.elbowOut });
+  if (look.gift) { const [gx, gy] = K.gift.atCells, w = K.gift.sizeCells[2] / 2 + 0.6; return pose([gx, neck - gy, w], [gx, neck - gy, -w], "spine"); }
+  if (look.staff) { const [sx, sz] = K.staff.atCells; return { ...pose([sx, neck - K.staff.gripDownCells, sz], [K.pray.forwardCells, neck - K.pray.downCells, -1], "hips"), hold: STAFF_HOLD }; }
   if (look.veil) {
     const { forwardCells: x, downCells, halfSpreadCells: z } = K.pray;
     return pose([x, neck - downCells, z], [x, neck - downCells, -z]);
@@ -479,8 +434,8 @@ export function heldPieces(carved, held) {
     out.push({ bone, mesh: m, unlit });
   };
   // el farol es el regalo de un rey (`lantern3d.js`), colgado de `top` y del alto `lanternCells`
-  const hang = (bone, top) => {
-    const { lit, glow } = lanternMeshes(held.lantern, H.lanternCells / LANTERN_HEIGHT_CELLS);
+  const hang = (bone, top, handle) => {
+    const { lit, glow } = lanternMeshes(held.lantern, H.lanternCells / LANTERN_HEIGHT_CELLS, handle);
     for (const [M, unlit] of [[lit, false], [glow, true]]) piece(bone, (m) => {
       for (let i = 0; i < M.positions.length; i += 3) {
         m.positions.push(M.positions[i] + top[0], M.positions[i + 1] + top[1], M.positions[i + 2] + top[2]);
@@ -507,7 +462,7 @@ export function heldPieces(carved, held) {
   } else if (held.lantern) {
     // la mano izquierda va a un punto fijo del cuerpo (`heldReach`), así que el farol cuelga de ese punto
     const [f, down, side] = H.lanternHandCells, neck = J[B.neck][1];
-    hang("hips", [f, neck - down - 0.6, side]);
+    hang("hips", [f, neck - down, side], H.handle);
   }
   return out;
 }
@@ -531,13 +486,15 @@ function foodPiece(m, at, { form, ink, base }, F) {
 export function heldReach(carved, held, bite = 0) {
   if (!held) return null;
   if (held.food) { const F = K.held.food, a = handAt(carved.joints, F.restCells), b = handAt(carved.joints, F.mouthCells); return { R: a.map((v, i) => v + (b[i] - v) * bite), from: a }; }
-  if (held.phone) { const P = K.held.phone, [x, y, z] = handAt(carved.joints, P.atCells), w = P.sizeCells[2] / 2; return { R: [x - 0.6, y - 0.8, z + w], L: [x - 0.6, y - 0.8, z - w] }; }
+  if (held.phone) { const P = K.held.phone, [x, y, z] = handAt(carved.joints, P.atCells), w = P.sizeCells[2] / 2; return { R: [x - 0.6, y - 0.8, z + w], L: [x - 0.6, y - 0.8, z - w], on: "hips" }; }
   if (!held.cane && !held.lantern) return null;
-  const J = carved.joints, neck = J[B.neck][1], out = {};
-  if (held.cane) { const [sx, sz] = K.staff.atCells; out.R = [sx, neck - K.staff.gripDownCells, sz]; }
+  const J = carved.joints, neck = J[B.neck][1], out = { on: "hips" };
+  if (held.cane) { const [sx, sz] = K.staff.atCells; out.R = [sx, neck - K.staff.gripDownCells, sz]; out.hold = STAFF_HOLD; }
   if (held.lantern && !held.cane) {
     const [f, down, side] = K.held.lanternHandCells;
     out.L = [f, neck - down, side];
+    // el puño sobre la barra del asa, con la palma hacia abajo
+    out.hold = { L: { along: [0, 0, 1], r: K.held.handle.r } };
   }
   out.elbowOut = K.robe.elbowOut;
   return out;

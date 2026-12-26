@@ -44,8 +44,14 @@ export function sculptHat({ id, hex, skull, exp, bone }) {
     const B = [0, 1].map((k) => Array.from({ length: 6 }, (_, i) => dot([c[0] + Math.cos(i / 6 * TAU) * 0.7, high - 0.2 + k * 0.6, c[2] + Math.sin(i / 6 * TAU) * 0.7]))), t = dot([c[0], high + 0.55, c[2]]);
     for (let i = 0; i < 6; i++) { const e = (i + 1) % 6; G.face([B[0][i], B[1][i], B[1][e], B[0][e]], shade(ink, -0.2)); G.face([B[1][e], B[1][i], t], shade(ink, 0.12)); }
   } else if (Q.shape === "cone") { // EL CONO, que se dobla y se cae hacia un lado
-    const T = Q.crown, M = 9, level = edge(c[0]); let last = first, o = null;
-    for (let j = 1; j <= M; j++) { const f = j / M, k = 1 - 0.9 * f ** 1.7; o = [c[0] + T.lean[0] * f * f, level + T.tall * Math.sin(Math.min(1, f * 1.25) * Math.PI / 2) - T.lean[1] * smooth((f - 0.45) / 0.55), c[2] + T.lean[2] * f * f]; const R = ring((q) => [o[0] + (q.p[0] - c[0]) * k, mix(q.y, o[1], smooth(f * 3)), o[2] + (q.p[2] - c[2]) * k]); band(last, R, (i) => (i % 4 ? ink : shade(ink, -0.12))); last = R; }
+    const level = edge(c[0]), P = Q.path, M = 14, side = Q.side ?? -1; let last = first, o = null;
+    // `path`: [cuánto se corre al lado, altura, ancho, inclinación]; cada anillo va atravesado a la línea, así el cono se dobla y no se aplasta
+    for (let j = 1; j <= M; j++) {
+      const u = j / M * (P.length - 1), i = Math.min(P.length - 2, Math.floor(u)), f = u - i, at = (k) => { const [p0, p1, p2, p3] = [-1, 0, 1, 2].map((d) => P[clamp(i + d, 0, P.length - 1)][k]); return 0.5 * (2 * p1 + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (3 * p1 - p0 - 3 * p2 + p3) * f ** 3); };
+      const k = at(2), g = at(3) * Math.PI / 180, y = at(1); o = [c[0] - at(0) * 0.12, level + y, c[2] + side * at(0)];
+      const R = ring((q) => { const dz = (q.p[2] - c[2]) * k; return [o[0] + (q.p[0] - c[0]) * k, o[1] + (q.y - level) * (1 - smooth(y / 4)) - side * dz * Math.sin(g), o[2] + dz * Math.cos(g)]; });
+      band(last, R, ink); last = R;
+    }
     close(last, o, ink); tip = o;
   } else { // UNA COPA: cinta, paredes que se angostan y la tapa
     const T = Q.crown, base = ring((q) => [q.p[0], q.y + 0.02, q.p[2]]), bandInk = rgb(Q.band), rows = [[0, 1, bandInk], [T.band, mix(1, T.top, 0.25), null], [T.tall * 0.8, mix(1, T.top, 0.85), null], [T.tall, T.top * 0.94, null]];
@@ -62,7 +68,7 @@ export function sculptHat({ id, hex, skull, exp, bone }) {
   }
   if (Q.visor) { // LA VISERA: sólo adelante, curva
     const V = Q.visor, n = 10, half = V.halfDeg * Math.PI / 180, m = 3, tone = Q.visorInk ? rgb(Q.visorInk) : shade(ink, -0.18);
-    const at = (low) => Array.from({ length: m + 1 }, (_, j) => Array.from({ length: n + 1 }, (_, i) => { const u = -1 + 2 * i / n, a = u * half, y = edge(c[0] + Math.cos(a) * h[0]), p = around(a, y, Q.ease - 0.15), f = j / m, go = V.cells * f * Math.sqrt(1 - Math.abs(u) ** 2.6 * 0.96); return dot([p[0] + go, y + 0.35 - low - V.drop * f * f - V.arch * u * u, p[2] * (1 + 0.04 * f)]); }));
+    const at = (low) => Array.from({ length: m + 1 }, (_, j) => Array.from({ length: n + 1 }, (_, i) => { const u = -1 + 2 * i / n, a = u * half, y = edge(c[0] + Math.cos(a) * h[0]), p = around(a, y, Q.ease), f = j / m, r0 = Math.max(0, 1 - j) * 0.7, go = V.cells * f * Math.sqrt(1 - Math.abs(u) ** 2.6 * 0.96); return dot([p[0] + go - r0 * Math.cos(a), y + 0.3 + r0 * 0.4 - low - V.drop * f * f - V.arch * u * u, p[2] * (1 + 0.04 * f) - r0 * Math.sin(a)]); }));
     const U = at(0), D = at(V.thick); for (let j = 0; j < m; j++) for (let i = 0; i < n; i++) { G.face([U[j][i], U[j][i + 1], U[j + 1][i + 1], U[j + 1][i]], tone); G.face([D[j][i + 1], D[j][i], D[j + 1][i], D[j + 1][i + 1]], shade(tone, -0.3)); }
     for (let i = 0; i < n; i++) G.face([U[m][i], U[m][i + 1], D[m][i + 1], D[m][i]], shade(tone, -0.12));
   }
@@ -71,7 +77,7 @@ export function sculptHat({ id, hex, skull, exp, bone }) {
     for (let j = 0; j <= n; j++) { const g = j / n * TAU - Math.PI / 2; rows.push(ring((q) => { const o = around(q.a, q.y, Q.ease + 0.3), l = Math.hypot(o[0] - c[0], o[2] - c[2]), r = (l + Math.cos(g) * F.r) / l; return [c[0] + (o[0] - c[0]) * r, q.y + 0.5 + Math.sin(g) * F.r, c[2] + (o[2] - c[2]) * r]; })); }
     for (const R of rows) { if (last) band(last, R, (i) => (i % 2 ? fur : shade(fur, -0.06))); last = R; }
   }
-  if (Q.ball) { const B = Q.ball, o = [tip[0], tip[1] - B.r * 0.4, tip[2]], n = 8, m = 5, R = Array.from({ length: m - 1 }, (_, j) => { const f = (j + 1) / m * Math.PI; return Array.from({ length: n }, (_, i) => dot([o[0] + Math.cos(i / n * TAU) * Math.sin(f) * B.r, o[1] - Math.cos(f) * B.r, o[2] + Math.sin(i / n * TAU) * Math.sin(f) * B.r])); }), fur = rgb(B.ink), lo = dot([o[0], o[1] - B.r, o[2]]), hi = dot([o[0], o[1] + B.r, o[2]]);
+  if (Q.ball) { const B = Q.ball, o = [tip[0], tip[1] - B.r * 0.6, tip[2]], n = 8, m = 5, R = Array.from({ length: m - 1 }, (_, j) => { const f = (j + 1) / m * Math.PI; return Array.from({ length: n }, (_, i) => dot([o[0] + Math.cos(i / n * TAU) * Math.sin(f) * B.r, o[1] - Math.cos(f) * B.r, o[2] + Math.sin(i / n * TAU) * Math.sin(f) * B.r])); }), fur = rgb(B.ink), lo = dot([o[0], o[1] - B.r, o[2]]), hi = dot([o[0], o[1] + B.r, o[2]]);
     for (let i = 0; i < n; i++) { const e = (i + 1) % n; G.face([R[0][i], R[0][e], lo], fur); G.face([R[m - 2][e], R[m - 2][i], hi], fur); for (let j = 0; j < m - 2; j++) G.face([R[j][i], R[j + 1][i], R[j + 1][e], R[j][e]], fur); } }
   return G.mesh();
 }

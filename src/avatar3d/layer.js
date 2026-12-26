@@ -12,7 +12,7 @@ import {
 } from "three";
 import TUNING from "./tuning.json";
 import { BONES, PARENT, rigOf, statureOf } from "./voxel.js";
-import { reachArms, legScale } from "./skeleton.js";
+import { holdCells, reachArms, legScale } from "./skeleton.js";
 import { costumePieces, costumeReach, heldPieces, heldReach, robedBody } from "./costumes.js";
 import { chairMeshes, seatInChair } from "./wheelchair.js";
 import { modelFor, pumpModels } from "./models.js";
@@ -349,7 +349,7 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
       const travel = (p.dist || 0) / cellM;
       if (o.chair) seatInChair(carved, o.chair, pose, travel, !o.arms);
       if (o.dress) reachArms(pose, shape.joints, costumeReach(carved, o.dress.look));
-      else if (o.reach) reachArms(pose, shape.joints, { R: toCells(o.reach.R), L: toCells(o.reach.L) });
+      else if (o.reach) reachArms(pose, shape.joints, { R: toCells(o.reach.R), L: toCells(o.reach.L), hold: holdCells(o.reach.hold, cellM) });
       else if (o.held) reachArms(pose, shape.joints, heldReach(carved, o.held, o.bite));
       dressOf(p, o.dress, carved);
       heldOf(p, o.held, carved);

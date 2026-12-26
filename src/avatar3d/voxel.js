@@ -31,6 +31,7 @@
 import TUNING from "./tuning.json";
 import { carveHead } from "./heads.js";
 import { HATS, edgeOf, sculptHat } from "./hats.js";
+import { packTop, phonesOn, sculptGear, wears, withoutGear } from "./gear.js";
 import { sculptHair } from "./hair.js";
 import { belly, buildOf, faceBuild, sculptBody, toneKey } from "./body.js";
 import { greedy, rgb } from "./mesh.js";
@@ -55,7 +56,6 @@ const B = Object.fromEntries(BONES.map((b, i) => [b, i]));
 
 const VOX = TUNING.voxel;
 // lo que se pone en la cabeza y la tapa por arriba (`carve` → la forma redonda de la cabeza)
-const HAT_GROUPS = new Set(["acc.cap", "acc.hat", "acc.santa", "acc.bandHat", "acc.headband"]);
 
 // Los grupos que se tallan, en orden de PRIORIDAD (el último gana la celda que dos reclaman), y a qué hueso va.
 // Los miembros se cortan por filas después; `paint` son las partes que sólo dan color.
@@ -66,21 +66,9 @@ const GROUPS = [
   { id: "legL", parts: ["legL.thigh", "legL.shin", "legL.shoe"], limb: ["thighL", "shinL", "footL"], plan: "limb" },
   { id: "torso", parts: ["torso"], bone: "spine", plan: "torso" },
   { id: "skirt", parts: ["skirt"], bone: "hips", plan: "skirt" },
-  // el bolso ANTES que los brazos: la bolsa de tela cuelga al costado y el brazo va por delante
-  { id: "bag", parts: ["bag"], bone: "chest", plan: "box" },
   { id: "armR", parts: ["armR.upper", "armR.lower", "armR.hand"], limb: ["upperArmR", "lowerArmR", "handR"], plan: "limb" },
   { id: "armL", parts: ["armL.upper", "armL.lower", "armL.hand"], limb: ["upperArmL", "lowerArmL", "handL"], plan: "limb" },
   { id: "head", parts: ["head"], bone: "head", plan: "head", nose: true },
-  { id: "acc.scarf", parts: ["acc.scarf"], bone: "chest", plan: "torso" },
-  { id: "acc.headband", parts: ["acc.headband"], bone: "head", plan: "head" },
-  { id: "acc.bandHat", parts: ["acc.bandHat"], bone: "head", plan: "head" },
-  { id: "acc.santa", parts: ["acc.santa"], bone: "head", plan: "head" },
-  { id: "acc.santaTail", parts: ["acc.santaTail"], bone: "head", plan: "head" },
-  { id: "acc.pompom", parts: ["acc.pompom"], bone: "head", plan: "head" },
-  { id: "acc.drum", parts: ["acc.drum"], bone: "chest", plan: "box" },
-  { id: "acc.cap", parts: ["acc.cap"], bone: "head", plan: "head" },
-  { id: "acc.hat", parts: ["acc.hat"], bone: "head", plan: "brim" },
-  { id: "acc.headphones", parts: ["acc.headphones"], bone: "head", plan: "box" },
 ];
 
 /**
@@ -104,7 +92,7 @@ export const hipRows = (carved) => carved.joints[BONES.indexOf("thighR")][1];
 export function rigOf(carved) {
   const at = (name) => carved.joints[BONES.indexOf(name)];
   return { hip: hipRows(carved), hipX: at("thighR")[0], hipZ: Math.abs(at("thighR")[2]), knee: at("shinR")[1], ankle: at("footR")[1], tall: carved.tall, crown: carved.crown,
-    seatDrop: seatDropOf(carved), build: carved.build, ball: Math.max(1, at("toeR")[0] - at("footR")[0]), shinFront: shinFrontOf(carved), hipsBack: hipsBackOf(carved) };
+    seatDrop: seatDropOf(carved), build: carved.build, ball: Math.max(1, at("toeR")[0] - at("footR")[0]), grips: carved.grips, shinFront: shinFrontOf(carved), hipsBack: hipsBackOf(carved) };
 }
 
 /** LAS PATILLAS DE LOS ANTEOJOS (`voxel.eyewear`): del lente a la oreja, pegadas a la cabeza y por debajo del pelo. */
@@ -221,8 +209,9 @@ export function headBackOf(profile) {
 }
 
 function carve(profile, headOnly) {
-  // se talla SIN pelo: el cráneo queda entero y el pelo se le pone encima, de mechones (`hair.js`)
-  const V = views({ ...profile, hair: { ...profile.hair, style: "bald" } });
+  // se talla SIN pelo y sin lo que lleva puesto: el pelo se le pone encima, de mechones (`hair.js`), y los sombreros, los bolsos y las joyas
+  // se modelan sobre el cuerpo ya hecho (`hats.js`, `gear.js`)
+  const V = views({ ...withoutGear(profile), hair: { ...profile.hair, style: "bald" } });
   // la cabeza sobre el cuello; el busto talla la misma y la devuelve adelante para su bronce (`busts.js`)
   V.side = alignHead(V.side, headBackOf(profile));
   const W = V.front.width, H = V.front.height;
@@ -275,29 +264,12 @@ function carve(profile, headOnly) {
   // lo que talló la cabeza y lo que el pelo ORIGINAL de Tsuru le habría tapado: la forma redonda de la cabeza y del
   // pelo sale de esas cajas (`heads.js`), las de siempre, aunque el pelo que envuelve se quede con más celdas
   const masks = {};
-  const headClaim = new Uint8Array(N);
   for (const G of GROUPS) {
     const present = G.parts.filter((p) => V.front.parts.layers[p] || V.side.parts.layers[p] || backLayers[p]);
     if (!present.length) continue;
     let F, S, group = G;
-    const bagSpec = G.id === "bag" && profile.bag && profile.bag.id !== "backpack" ? VOX.bags[profile.bag.id] : null;
-    if (bagSpec) {
-      // EL BOLSO: su silueta de frente, y el fondo autorado contra el torso o contra el brazo
-      F = union([V.front.parts.layers], present);
-      const ref = union([V.side.parts.layers], bagSpec.depth === "arm"
-        ? ["armL.upper", "armL.lower", "armR.upper", "armR.lower"] : ["torso"]);
-      let lo = W, hi = -1;
-      for (const row of ref) for (let c = 0; c < W; c++) if (row[c]) { if (c < lo) lo = c; if (c > hi) hi = c; }
-      if (hi < 0) continue;
-      const n = bagSpec.cells, mid0 = Math.round((lo + hi + 1) / 2 - n / 2);
-      const [y0, y1] = bagSpec.depth === "front" ? [hi + 1, hi + n] : [mid0, mid0 + n - 1];
-      S = Array.from({ length: H }, () => new Uint8Array(W));
-      for (let r = 0; r < H; r++) if (F[r].some(Boolean)) for (let y = Math.max(0, y0); y <= Math.min(W - 1, y1); y++) S[r][y] = 1;
-      group = { ...G, bone: bagSpec.bone || G.bone };
-    } else {
-      F = union([V.front.parts.layers, G.back !== false ? backLayers : null], present);
-      S = union([V.side.parts.layers], present);
-    }
+    F = union([V.front.parts.layers, G.back !== false ? backLayers : null], present);
+    S = union([V.side.parts.layers], present);
     const gi = groups.push(group) - 1;
     masks[G.id] = { F, S, gi };
     const plan = VOX.plan[G.plan] || null;
@@ -308,7 +280,6 @@ function carve(profile, headOnly) {
     claimCells(F, S, plan, (x, y, r) => {
       const i = at(x, y, r);
       owner[i] = gi;
-      if (G.id === "head") headClaim[i] = 1;
     }, box);
   }
   // ——— LA NARIZ: lo que la vista de lado saca del perfil, con un ancho AUTORADO (`voxel.nose`) ———
@@ -419,22 +390,16 @@ function carve(profile, headOnly) {
     }
   }
   // la caja de la forma redonda de la cabeza: la de siempre.
-  // UN SOMBRERO SE PONE, NO SE APOYA: lo que el sombrero le tomó a la cabeza sigue contando para su
-  // forma. Sin eso la cabeza se redondeaba en la caja que le dejaba el sombrero —una esfera entera debajo de él— y
-  // el sombrero quedaba encima como una tapa; con la caja de antes, la coronilla queda adentro del sombrero
-  const hats = new Set(groups.map((G, g) => (HAT_GROUPS.has(G.id) ? g : -1)).filter((g) => g >= 0));
   const shapeBox = [...gbox];
   if (headGi >= 0) {
     const sb = [W, -1, W, -1, H, -1];
     for (let r = 0; r < H; r++) for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
       const i = at(x, y, r), o = owner[i];
-      if (o === headGi || (headClaim[i] && hats.has(o))) grow(sb, x, y, r);
+      if (o === headGi) grow(sb, x, y, r);
     }
     if (sb[1] >= 0) shapeBox[headGi] = sb;
   }
-  // los sombreros no salen de la rejilla (`hats.js`): sus celdas vuelven a la cabeza que tapaban, o quedan vacías
-  const hat = profile.accessories?.find((q) => HATS.includes(q.id)), offHat = new Set(groups.map((G, g) => (/^acc\.(cap|hat|bandHat|santa|santaTail|pompom|headband)$/.test(G.id) ? g : -1)).filter((g) => g >= 0));
-  if (offHat.size) for (let i = 0; i < N; i++) if (offHat.has(owner[i])) { const mine = headClaim[i]; owner[i] = mine ? headGi : -1; bone[i] = mine ? B.head : -1; }
+  const hat = profile.accessories?.find((q) => HATS.includes(q.id));
   const headMesh = carveHead({ groups, gbox: shapeBox, keep: ears, owner, bone, at, faceColor, P, W, H, floor, headBone: B.head, cut: profile.weight ? 1 : 0 });
   // LO QUE LLEVA EN LA CABEZA APRIETA EL PELO: de la orilla del sombrero para arriba va pegado al cráneo; la vincha, sólo en su franja
   const strap = profile.accessories?.find((q) => q.id === "headband"), T3 = VOX.hats, SB = T3.kinds.headband;
@@ -445,8 +410,9 @@ function carve(profile, headOnly) {
     skull = { c: lo.map((v, k) => (v + hi[k]) / 2), h: lo.map((v, k) => (hi[k] - v) / 2) };
     const edge = hat && edgeOf(hat.id, skull), belt = strap && edgeOf("headband", skull);
     const near = (y, x) => { const d = y - belt(x); return Math.max(0, Math.min(1, 1 - Math.max(-d, d - SB.tall) / SB.overCells)); };
-    const cover = (y, x) => Math.max(edge ? Math.max(0, Math.min(1, (y - edge(x)) / T3.tuckOver + 1)) : 0, belt ? near(y, x) : 0);
-    return sculptHair({ profile, skull, chin: lo[1], crown: hi[1], cover, hatted: !!hat, joints, B, body, exp: TUNING.voxel.round.shape.head.exp });
+    const phones = wears(profile, "headphones") && !hat ? phonesOn(skull) : null, packed = profile.bag?.id === "backpack" && !headOnly ? packTop(joints, B) : null;
+    const cover = (y, x) => Math.max(phones ? phones.press(y, x) : 0, edge ? Math.max(0, Math.min(1, (y - edge(x)) / T3.tuckOver + 1)) : 0, belt ? near(y, x) : 0);
+    return sculptHair({ profile, skull, chin: lo[1], crown: hi[1], cover, hatted: !!hat, tuckTo: phones ? phones.tuck : null, packed, joints, B, body, exp: TUNING.voxel.round.shape.head.exp });
   };
   // el cráneo que el pelo tapa no se dibuja
   const underHair = (hair) => { if (!hair) return headMesh; const I = headMesh.indices, P3 = headMesh.positions, keep = [], hid = new Uint8Array(P3.length / 3); for (let v = 0; v < hid.length; v++) hid[v] = hair.hides([P3[v * 3], P3[v * 3 + 1], P3[v * 3 + 2]]) ? 1 : 0; for (let i = 0; i < I.length; i += 3) if (!(hid[I[i]] && hid[I[i + 1]] && hid[I[i + 2]])) keep.push(I[i], I[i + 1], I[i + 2]); for (let v = 0; v < hid.length; v++) { if (headMesh.groups && headMesh.groups[v] !== headGi) continue; const c = hair.tint([P3[v * 3], P3[v * 3 + 1], P3[v * 3 + 2]]); if (c) headMesh.colors.set(c, v * 3); } return compact({ ...headMesh, indices: keep }); };
@@ -504,22 +470,24 @@ function carve(profile, headOnly) {
   const plain = (c) => { const hex = "#" + c.map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join(""); return skinTones.has(hex) ? rgb(profile.skin) : c; };
   const ink = (id, x, y, r, dir, foot) => { const twin = (dir < 2 || dir === 4) && masks[id.replace(/L$/, "R")] && dir < 2 ? id.replace(/L$/, "R") : id, g = masks[twin].gi, top = shoeTop(id); let q = clampRow(g, r); if (!foot && id.startsWith("leg")) q = Math.min(q, top - 1); return plain(faceColor(g, x, y, q, dir)); };
   const bareRow = new Map(), isSkin = (id, r) => { const k = id + r; if (!bareRow.has(k)) { const f = masks[id] && spanOf(masks[id].F[clampRow(masks[id].gi, r)]); const c = f && ink(id, Math.floor((f[0] + f[1]) / 2), 0, r, 2); bareRow.set(k, !!c && c.every((v, i) => Math.abs(v - rgb(profile.skin)[i]) < 0.003)); } return bareRow.get(k); };
-  const build = buildOf(profile), worn = greedy(owner, bone, W, H, at, faceColor, P), t0 = torso[4], t1 = torso[5] + 1;
-  // lo que cuelga delante del torso sale con la panza
-  for (let i = 0; i < worn.skin.length; i++) if (worn.skin[i] === B.chest && worn.positions[i * 3] > joints[B.spine][0] + 1) worn.positions[i * 3] += Math.max(0, belly((floor - worn.positions[i * 3 + 1] - t0) / (t1 - t0), build));
+  const build = buildOf(profile), worn = greedy(owner, bone, W, H, at, faceColor, P);
   // EL CUELLO: la cabeza y todo lo que lleva encima suben, y el cuello se estira hasta ella
   lift = headMesh ? VOX.neckCells : 0; joints[B.head][1] += lift;
   if (headMesh) for (let i = 1; i < headMesh.positions.length; i += 3) headMesh.positions[i] += lift;
   for (let i = 0; i < worn.skin.length; i++) if (worn.skin[i] === B.head) worn.positions[i * 3 + 1] += lift;
   const sculpted = sculptBody({ profile, rowsOf, ink, isSkin, joints, B, P, W, lift });
   for (let b = 16; b < BONES.length; b++) if (!joints[b]) joints[b] = [...joints[PARENT[b]]];
-  const hair = hairOn(joints, [sculpted, worn]);
+  const gear = (phase, more) => sculptGear({ profile, body: sculpted, skull, joints, B, phase, ...more }), scarf = gear("under"), hair = hairOn(joints, scarf ? [sculpted, scarf] : [sculpted]);
   const topper = skull ? [strap, hat].filter(Boolean).map((q) => sculptHat({ id: q.id, hex: pieceColor("accessory", q), skull, exp: TUNING.voxel.round.shape.head.exp, bone: B.head })).reduce((a, b) => (a ? merge(a, b) : b), null) : null;
   for (const m of [headMesh, hair, topper]) faceBuild(m, profile, joints[B.head][1], floor - head[4] + lift, joints[B.head][0], m === headMesh ? 99 : 7);
-  let mesh = merge(sculpted, worn); if (headMesh) mesh = merge(mesh, underHair(hair)); if (hair) mesh = merge(mesh, hair); if (topper) mesh = merge(mesh, topper);
+  const extras = gear("over", { head: headMesh, hair });
+  let mesh = merge(sculpted, worn); for (const m of [scarf, extras]) if (m) mesh = merge(mesh, m); if (headMesh) mesh = merge(mesh, underHair(hair)); if (hair) mesh = merge(mesh, hair); if (topper) mesh = merge(mesh, topper);
   const arms = headMesh && temples(profile, headMesh, V.front.parts.layers, floor + lift, ears.size ? Math.max(...[...ears.keys()].map((i) => P(0, Math.floor(i / W) % W + 1, 0)[0])) : null); if (arms) mesh = merge(mesh, arms);
   let tall = lift + floor - box.reduce((m, b) => (b[1] >= 0 ? Math.min(m, b[4]) : m), H); for (const m of [hair, topper]) if (m) for (let i = 1; i < m.positions.length; i += 3) tall = Math.max(tall, m.positions[i]);
-  return { ...mesh, build, joints, tall, crown: crownRows(), bones: BONES, parent: PARENT };
+  // `trunk`: cuántos índices, desde el primero, son del cuerpo y su ropa (lo que un manto envuelve)
+  // `drum`: el parche del tambor de la banda (centro, eje y radio, en celdas), para quien le ponga los palillos
+  // `grips`: la mano que va cerrada porque lleva algo (la cartera)
+  return { ...mesh, grips: profile.bag?.id === "handbag" ? { L: TUNING.voxel.body.hand.grip.curl } : null, drum: extras?.drum || null, trunk: sculpted.indices.length, build, joints, tall, crown: crownRows(), bones: BONES, parent: PARENT };
 }
 
 /** Una malla sin los vértices que ninguna cara usa. */

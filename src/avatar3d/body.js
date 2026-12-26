@@ -51,6 +51,9 @@ export function sculptor() {
   };
 }
 
+/** El tamaño de la mano de esta persona, de su muñeca a sus nudillos: la de alguien robusto es más grande. */
+export const handK = (wrist, knuckles) => (wrist[1] - knuckles[1]) / (K.hand.palm.at(-1)[0] - 0.2);
+
 /** El contorno de una sección: el borde de un cuadrado de `nx` × `ny` cuadritos llevado a una superelipse. Cada paso dice su cara. */
 function outline(nx, ny, exp, low = exp) {
   const sq = [], side = [];
@@ -131,7 +134,7 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
     },
   });
   // ——— EL CUELLO, metido en el torso y en la cabeza ———
-  if (neck.length) tube("neck", reach(neck, 1, 1), { exp: 2, nx: 6, ny: 6, shape: (t) => ({ up: () => lift * (1 - t), k: [K.neck.k * (1 + 0.42 * fat - 0.12 * thin) * (1 + 0.16 * t), K.neck.k * (1 + 0.3 * fat - 0.1 * thin)] }), bones: (p, t) => (t < 0.45 ? [B.neck, B.head, 0.5] : [B.neck, B.chest, smooth((t - 0.45) / 0.5)]) });
+  if (neck.length) tube("neck", reach(neck, 1, 1), { exp: 2, nx: 6, ny: 6, shape: (t) => ({ up: () => lift * (1 - t), shift: -K.neck.backFat * fat * (1 - 0.6 * t), k: [K.neck.k * (1 + 0.42 * fat - 0.12 * thin) * (1 + 0.16 * t), K.neck.k * (1 + K.neck.deepFat * fat - 0.1 * thin)] }), bones: (p, t) => (t < 0.45 ? [B.neck, B.head, 0.5] : [B.neck, B.chest, smooth((t - 0.45) / 0.5)]) });
   // ——— LA CADERA: entra en el torso, y abajo se cierra entre las piernas ———
   const H = K.hips;
   if (hips.length) tube("hips", reach(hips, 1, 0), { exp: H.exp, floor: H.crotch, shape: (t) => ({ k: [curve(H.width, t) * (1 + 0.05 * fat) * (t ? 1 : 0.84), H.depth * (t ? 1 : 0.8)], front: belly(1, build) * (t ? 0.8 : 0.4) * (1 - t), back: (H.glute + 0.35 * fat - 0.25 * thin) * bump(t, 0.6, 0.7) }), bones: (p, t) => [B.hips, p[2] > 0 ? B.thighR : B.thighL, 0.4 * smooth((t - 0.45) / 0.55) * smooth(Math.abs(p[2]) / 2.5)] });
@@ -149,7 +152,7 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
     const arm = rowsOf(`arm${s}`).filter((q) => P(0, 0, q.r)[1] > j("hand")[1] + 0.01), A = K.arm;
     if (arm.length) {
       const top = j("upperArm")[1], elbow = j("lowerArm")[1], wrist = j("hand")[1], Y = (r) => P(0, 0, r)[1], rows = arm.filter((q) => Y(q.r) <= top + 0.01), big = 1 + A.fatK * fat - A.thinK * thin, long = Y(rows[0].r) - wrist;
-      tube(`arm${s}`, rows, { exp: 2.15, nx: 3, ny: 3, cap: A.half * big * curve(A.cloth, 0), shape: (t, m, skin) => { const y = Y(rows[0].r) - t * long, q = y > elbow ? 1 - (y - elbow) / (top - elbow) : 1 + (elbow - y) / (elbow - wrist), h = A.half * big * curve(skin ? A.skin : A.cloth, q), loose = skin ? 0 : Math.max(0, Math.min(1.2, Math.max(m[2], m[3]) - 1)) * 0.5; return { k: [(h + loose) / m[2], (h + loose) / m[3]], side: (sign > 0 ? 1 : -1) * A.tuckCells * mix(1, 0.6, smooth(q)) }; },
+      tube(`arm${s}`, rows, { exp: 2.15, nx: 3, ny: 3, lining: isSkin(`arm${s}`, rows.at(-1).r) ? 0 : 0.08, cap: A.half * big * curve(A.cloth, 0), shape: (t, m, skin) => { const y = Y(rows[0].r) - t * long, q = y > elbow ? 1 - (y - elbow) / (top - elbow) : 1 + (elbow - y) / (elbow - wrist), h = A.half * big * curve(skin ? A.skin : A.cloth, q), loose = skin ? 0 : Math.max(0, Math.min(1.2, Math.max(m[2], m[3]) - 1)) * 0.5; return { k: [(h + loose) / m[2], (h + loose) / m[3]], side: (sign > 0 ? 1 : -1) * A.tuckCells * mix(1, 0.6, smooth(q)) }; },
         bones: (p) => { const y = p[1]; if (y > top - 0.4) return [b("upperArm"), b("clavicle"), 0.12 * smooth((y - top + 0.4) / 1.4)]; if (y > (elbow + wrist) / 2) return [b("upperArm"), b("lowerArm"), bend(y, elbow, K.bandCells)]; return [b("lowerArm"), b("hand"), bend(y, wrist, 0.8)]; } });
       hand(s, sign, isSkin(`arm${s}`, rowsOf(`arm${s}`).at(-1).r) ? skinInk : ink(`arm${s}`, rowsOf(`arm${s}`).at(-1).x0, rowsOf(`arm${s}`).at(-1).y1, rowsOf(`arm${s}`).at(-1).r, 2), 1 + 0.16 * fat - 0.06 * thin);
     }
@@ -167,9 +170,11 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
     // colgando, el pulgar mira adelante y hacia el cuerpo, no de frente
     const at = (x, y, z) => [o[0] + (x * ct + z * st) * k, o[1] - y * k, o[2] + sign * (z * ct - x * st) * k], O = outline(3, 2, 2.6), M = O.at.length;
     const loop = (cx, y, cz, hx, hz, ax, b1, b2, w2, dir) => O.at.map(([u, v]) => { const [px, pz] = [u * hx, v * hz]; return G.point(at(cx + px * ax[0] + 0, y + px * ax[1], cz + pz), b1, b2, w2, dir); });
-    const flip = sign > 0, wrap = (A, C, ink1 = c) => { for (let i = 0; i < A.length; i++) { const e = (i + 1) % A.length; G.face(flip ? [A[i], A[e], C[e], C[i]] : [A[i], C[i], C[e], A[e]], ink1); } };
-    const shut = (A, p, b1) => { const t = G.point(p, b1); for (let i = 0; i < A.length; i++) { const e = (i + 1) % A.length; G.face(flip ? [A[i], A[e], t] : [A[i], t, A[e]], c); } };
-    const X = [1, 0]; let R = loop(0, -0.35, 0, 0.72, 0.62, X, h, B[`lowerArm${s}`], 0.45);
+    const flip = sign > 0, wrap = (A, C, ink1 = c) => { for (let i = 0; i < A.length; i++) { const e = (i + 1) % A.length; G.face(flip ? [A[i], C[i], C[e], A[e]] : [A[i], A[e], C[e], C[i]], ink1); } };
+    const shut = (A, p, b1) => { const t = G.point(p, b1); for (let i = 0; i < A.length; i++) { const e = (i + 1) % A.length; G.face(flip ? [A[i], t, A[e]] : [A[i], A[e], t], c); } };
+    // LA MUÑECA: una bola que entra en la manga, para que al doblar la mano no quede un hueco entre ella y el antebrazo
+    const X = [1, 0], fore = B[`lowerArm${s}`]; let R = null;
+    for (const [y, hx, hz] of K.hand.wrist) { const next = loop(0, y, 0, hx, hz, X, h, fore, 0.45); if (R) wrap(R, next); else { const t = G.point(at(0, y - 0.12, 0), h, fore, 0.45); for (let i = 0; i < next.length; i++) { const e = (i + 1) % next.length; G.face(flip ? [t, next[i], next[e]] : [t, next[e], next[i]], c); } } R = next; }
     for (const [y, hx, hz] of K.hand.palm) { const next = loop(0.04, y, 0, hx, hz, X, h, h, 0); wrap(R, next); R = next; }
     shut(R, at(0.04, K.hand.palm.at(-1)[0] + 0.12, 0), h);
     // los dedos: nudillo, media falange y punta redonda

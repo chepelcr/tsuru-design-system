@@ -35,14 +35,15 @@ function seal(m, c, r, color, points, axis, sign) {
 /**
  * LAS DOS MALLAS DEL FAROL (`{ lit, glow }`, en celdas): el cuerpo con la luz del sol y lo que brilla solo (el
  * centro de cada sello). El origen es el punto de donde cuelga —lo alto de la argolla— y el farol baja hacia -y,
- * con el frente hacia +x. `d` es el diseño resuelto: { shape, motif, color, trim, accent, enamel, glow }. `scale` lo agranda o achica entero.
+ * con el frente hacia +x. `d` es el diseño resuelto: { shape, motif, color, trim, accent, enamel, glow }. `scale` lo agranda o achica entero. `handle` = { half, high, r } (celdas del
+ * avatar) le cambia la argolla por un ASA ancha, para llevarlo en la mano: el puño agarra la barra de arriba y sus lados bajan por fuera de los dedos.
  */
-export function lanternMeshes(d, scale = 1) {
+export function lanternMeshes(d, scale = 1, handle = null) {
   const ink = giftInks(d.color, { trim: d.trim, accent: d.accent, seal: d.enamel, glow: d.glow });
   const lit = mesh(), glow = mesh();
   const [depth, , width] = SIZE;
   // el cuerpo cuelga bajo la argolla: su centro, `TOP` más la argolla por debajo del origen
-  const ring = 1.1, cy = -(TOP + ring * 1.6);
+  const ring = 1.1, cy = -(TOP + (handle ? handle.high / scale : ring * 1.6));
   const center = [0, cy, 0];
   giftBody(lit, center, SIZE, d.shape, ink);
   // el sello en las cuatro caras: el herraje, el esmalte y la luz
@@ -57,14 +58,18 @@ export function lanternMeshes(d, scale = 1) {
     seal(lit, o(0.10), r * 0.65, ink.enamel, 4, axis, sign);
     seal(glow, o(0.12), r * 0.36, ink.glow, points === 6 ? 4 : 6, axis, sign);
   }
+  if (handle) {
+    const w = handle.half / scale, top = cy + TOP - 0.1, r = handle.r / scale;
+    tube(lit, [[0, top, w * 0.5], [0, top * 0.45, w], [0, -0.35 / scale, w], [0, 0, w * 0.86], [0, 0, 0], [0, 0, -w * 0.86], [0, -0.35 / scale, -w], [0, top * 0.45, -w], [0, top, -w * 0.5]], r, ink.metal, 6);
+  }
   // la argolla: un poste corto desde la tapa y un aro de herraje arriba
   const lidTop = cy + TOP;
-  tube(lit, [[0, lidTop - 0.2, 0], [0, -ring * 1.9, 0]], 0.26, ink.metal, 6);
+  if (!handle) tube(lit, [[0, lidTop - 0.2, 0], [0, -ring * 1.9, 0]], 0.26, ink.metal, 6);
   const loop = Array.from({ length: 17 }, (_, i) => {
     const a = (i / 16) * TAU;
     return [0, -ring + ring * Math.cos(a) * 0.9, ring * Math.sin(a) * 0.9];
   });
-  tube(lit, loop, 0.2, ink.metal, 6);
+  if (!handle) tube(lit, loop, 0.2, ink.metal, 6);
   if (scale !== 1) for (const M of [lit, glow]) for (let i = 0; i < M.positions.length; i++) M.positions[i] *= scale;
   for (const M of [lit, glow]) { delete M.tri; delete M.quad; delete M.quad2; }
   return { lit, glow, design: d, heightCells: (-cy + 2.3) * scale };
