@@ -75,7 +75,7 @@ describe("carving", () => {
   it("keeps the default person as it is", () => {
     const m = A.carveAvatar(base) as any;
     const hash = createHash("sha1").update(new Uint8Array(m.positions.buffer)).update(new Uint8Array(m.colors.buffer)).digest("hex");
-    expect(hash.slice(0, 12)).toMatchInlineSnapshot(`"64e5d4697f9e"`);
+    expect(hash.slice(0, 12)).toMatchInlineSnapshot(`"7c6b828fd5d8"`);
   });
 
   it("plants the hands where it is asked to", () => {

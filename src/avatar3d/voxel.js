@@ -30,6 +30,7 @@
 // Worker y en Node.
 import TUNING from "./tuning.json";
 import { carveHead } from "./heads.js";
+import { HATS, edgeOf, sculptHat } from "./hats.js";
 import { sculptHair } from "./hair.js";
 import { belly, buildOf, faceBuild, sculptBody, toneKey } from "./body.js";
 import { greedy, rgb } from "./mesh.js";
@@ -322,26 +323,6 @@ function carve(profile, headOnly) {
       }
     }
   }
-  // ——— LA QUIJADA NO CUELGA DETRÁS DEL CUELLO: con la cabeza corrida hacia atrás, las filas de abajo de la cabeza
-  // (donde se angosta) quedaban detrás del cuello y, sin pelo que las tapara, se veían como un chonguito en la nuca.
-  // Ahí el cráneo empieza una celda detrás del cuello, como en el dibujo ———
-  {
-    const skull = V.side.parts.layers.head;
-    const neckBack = (V.side.parts.layers.neck || []).map(spanOf).find(Boolean)?.[0] ?? -1;
-    let full = 0;
-    for (const row of skull || []) { const sp = spanOf(row); if (sp) full = Math.max(full, sp[1] - sp[0] + 1); }
-    let chin = -1;
-    for (let r = (skull?.length ?? 0) - 1; r >= 0 && chin < 0; r--) if (spanOf(skull[r])) chin = r;
-    if (headGi >= 0 && neckBack > 0 && chin > 0) {
-      // sólo abajo (la quijada): la coronilla también se angosta, pero ahí manda el pelo
-      for (let r = chin - 3; r <= chin; r++) {
-        const hs = spanOf(skull[r]);
-        if (!hs || hs[1] - hs[0] + 1 >= full - 1) continue;
-        const from = neckBack - 1;
-        for (let y = 0; y < from; y++) for (let x = 0; x < W; x++) if (owner[at(x, y, r)] === headGi) owner[at(x, y, r)] = -1;
-      }
-    }
-  }
   // ——— a qué hueso va cada celda: los miembros se cortan por las filas del frente ———
   const limbCut = (G) => {
     const [a, b] = G.limb[0].startsWith("thigh")
@@ -451,18 +432,24 @@ function carve(profile, headOnly) {
     }
     if (sb[1] >= 0) shapeBox[headGi] = sb;
   }
+  // los sombreros no salen de la rejilla (`hats.js`): sus celdas vuelven a la cabeza que tapaban, o quedan vacías
+  const hat = profile.accessories?.find((q) => HATS.includes(q.id)), offHat = new Set(groups.map((G, g) => (/^acc\.(cap|hat|bandHat|santa|santaTail|pompom|headband)$/.test(G.id) ? g : -1)).filter((g) => g >= 0));
+  if (offHat.size) for (let i = 0; i < N; i++) if (offHat.has(owner[i])) { const mine = headClaim[i]; owner[i] = mine ? headGi : -1; bone[i] = mine ? B.head : -1; }
   const headMesh = carveHead({ groups, gbox: shapeBox, keep: ears, owner, bone, at, faceColor, P, W, H, floor, headBone: B.head, cut: profile.weight ? 1 : 0 });
-  // LO QUE LLEVA EN LA CABEZA APRIETA EL PELO: bajo la copa de un sombrero queda pegado al cráneo; la vincha y los audífonos, sólo en su franja
-  const worn3 = groups.map((G, g) => (/^acc\.(cap|hat|santa|bandHat|headband)$/.test(G.id) && gbox[g][5] >= 0 ? [G.id === "headband" ? 0 : 1, floor - gbox[g][5] - 1, floor - gbox[g][4]] : null)).filter(Boolean);
-  const cover = (y) => worn3.some(([, low]) => y - lift > low - 0.2) ? 1 : 0;
-  let lift = 0; // cuánto subió la cabeza sobre el cuello (`voxel.neckCells`)
+  // LO QUE LLEVA EN LA CABEZA APRIETA EL PELO: de la orilla del sombrero para arriba va pegado al cráneo; la vincha, sólo en su franja
+  const strap = profile.accessories?.find((q) => q.id === "headband"), T3 = VOX.hats, SB = T3.kinds.headband;
+  let skull = null, lift = 0; // cuánto subió la cabeza sobre el cuello (`voxel.neckCells`)
   const hairOn = (joints, body) => {
     if (headGi < 0 || !headMesh) return null;
     const q = shapeBox[headGi], lo = P(q[1] + 1, q[2], q[5] + 1 - lift), hi = P(q[0], q[3] + 1, q[4] - lift);
-    return sculptHair({ profile, skull: { c: lo.map((v, k) => (v + hi[k]) / 2), h: lo.map((v, k) => (hi[k] - v) / 2) }, chin: lo[1], crown: hi[1], cover, joints, B, body, exp: TUNING.voxel.round.shape.head.exp });
+    skull = { c: lo.map((v, k) => (v + hi[k]) / 2), h: lo.map((v, k) => (hi[k] - v) / 2) };
+    const edge = hat && edgeOf(hat.id, skull), belt = strap && edgeOf("headband", skull);
+    const near = (y, x) => { const d = y - belt(x); return Math.max(0, Math.min(1, 1 - Math.max(-d, d - SB.tall) / SB.overCells)); };
+    const cover = (y, x) => Math.max(edge ? Math.max(0, Math.min(1, (y - edge(x)) / T3.tuckOver + 1)) : 0, belt ? near(y, x) : 0);
+    return sculptHair({ profile, skull, chin: lo[1], crown: hi[1], cover, hatted: !!hat, joints, B, body, exp: TUNING.voxel.round.shape.head.exp });
   };
   // el cráneo que el pelo tapa no se dibuja
-  const underHair = (hair) => { if (!hair) return headMesh; const I = headMesh.indices, P3 = headMesh.positions, keep = [], hid = new Uint8Array(P3.length / 3); for (let v = 0; v < hid.length; v++) hid[v] = hair.hides([P3[v * 3], P3[v * 3 + 1], P3[v * 3 + 2]]) ? 1 : 0; for (let i = 0; i < I.length; i += 3) if (!(hid[I[i]] && hid[I[i + 1]] && hid[I[i + 2]])) keep.push(I[i], I[i + 1], I[i + 2]); for (let v = 0; v < hid.length; v++) { const c = hair.tint([P3[v * 3], P3[v * 3 + 1], P3[v * 3 + 2]]); if (c) headMesh.colors.set(c, v * 3); } return compact({ ...headMesh, indices: keep }); };
+  const underHair = (hair) => { if (!hair) return headMesh; const I = headMesh.indices, P3 = headMesh.positions, keep = [], hid = new Uint8Array(P3.length / 3); for (let v = 0; v < hid.length; v++) hid[v] = hair.hides([P3[v * 3], P3[v * 3 + 1], P3[v * 3 + 2]]) ? 1 : 0; for (let i = 0; i < I.length; i += 3) if (!(hid[I[i]] && hid[I[i + 1]] && hid[I[i + 2]])) keep.push(I[i], I[i + 1], I[i + 2]); for (let v = 0; v < hid.length; v++) { if (headMesh.groups && headMesh.groups[v] !== headGi) continue; const c = hair.tint([P3[v * 3], P3[v * 3 + 1], P3[v * 3 + 2]]); if (c) headMesh.colors.set(c, v * 3); } return compact({ ...headMesh, indices: keep }); };
   if (headOnly) { const J = new Array(BONES.length).fill([0, 0, 0]), hair = hairOn(J, []); return hair ? merge(underHair(hair), hair) : headMesh; }
   const mid = (b, k) => (box[b][k] + box[b][k + 1] + 1) / 2;
   const top = (b) => box[b][4];
@@ -527,10 +514,11 @@ function carve(profile, headOnly) {
   const sculpted = sculptBody({ profile, rowsOf, ink, isSkin, joints, B, P, W, lift });
   for (let b = 16; b < BONES.length; b++) if (!joints[b]) joints[b] = [...joints[PARENT[b]]];
   const hair = hairOn(joints, [sculpted, worn]);
-  for (const m of [headMesh, hair]) faceBuild(m, profile, joints[B.head][1], floor - head[4] + lift, joints[B.head][0], m === hair ? 7 : 99);
-  let mesh = merge(sculpted, worn); if (headMesh) mesh = merge(mesh, underHair(hair)); if (hair) mesh = merge(mesh, hair);
+  const topper = skull ? [strap, hat].filter(Boolean).map((q) => sculptHat({ id: q.id, hex: pieceColor("accessory", q), skull, exp: TUNING.voxel.round.shape.head.exp, bone: B.head })).reduce((a, b) => (a ? merge(a, b) : b), null) : null;
+  for (const m of [headMesh, hair, topper]) faceBuild(m, profile, joints[B.head][1], floor - head[4] + lift, joints[B.head][0], m === headMesh ? 99 : 7);
+  let mesh = merge(sculpted, worn); if (headMesh) mesh = merge(mesh, underHair(hair)); if (hair) mesh = merge(mesh, hair); if (topper) mesh = merge(mesh, topper);
   const arms = headMesh && temples(profile, headMesh, V.front.parts.layers, floor + lift, ears.size ? Math.max(...[...ears.keys()].map((i) => P(0, Math.floor(i / W) % W + 1, 0)[0])) : null); if (arms) mesh = merge(mesh, arms);
-  let tall = lift + floor - box.reduce((m, b) => (b[1] >= 0 ? Math.min(m, b[4]) : m), H); if (hair) for (let i = 1; i < hair.positions.length; i += 3) tall = Math.max(tall, hair.positions[i]);
+  let tall = lift + floor - box.reduce((m, b) => (b[1] >= 0 ? Math.min(m, b[4]) : m), H); for (const m of [hair, topper]) if (m) for (let i = 1; i < m.positions.length; i += 3) tall = Math.max(tall, m.positions[i]);
   return { ...mesh, build, joints, tall, crown: crownRows(), bones: BONES, parent: PARENT };
 }
 

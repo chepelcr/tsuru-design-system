@@ -25,10 +25,10 @@ function obstacle(meshes, bones, axis, top) {
 }
 
 /**
- * El pelo de `profile`. `skull` { c, h }: centro y medios largos del cráneo; `chin`, `crown`: sus alturas; `cover(y)`: cuánto lo aprieta lo que
+ * El pelo de `profile`. `skull` { c, h }: centro y medios largos del cráneo; `chin`, `crown`: sus alturas; `cover(y, x)`: cuánto lo aprieta lo que
  * lleva puesto en la cabeza a esa altura (0 nada, 1 del todo). Pone los huesos del pelo en `joints` y devuelve la malla, o null sin pelo.
  */
-export function sculptHair({ profile, skull, chin, crown, cover, joints: J, B, body = [], exp }) {
+export function sculptHair({ profile, skull, chin, crown, cover, hatted = false, joints: J, B, body = [], exp }) {
   const chains = [["hairB", "hairTipB"], ["hairR", "hairTipR"], ["hairL", "hairTipL"]];
   for (const b of chains.flat()) J[B[b]] = [...J[B.head]];
   const Y = K.styles[profile.hair?.style]; if (!Y) return null;
@@ -82,7 +82,7 @@ export function sculptHair({ profile, skull, chin, crown, cover, joints: J, B, b
     const n = 18, m = Y.under ? 9 : 6; let first = null, last = null;
     for (let i = 0; i <= n; i++) {
       const a = i / n * TAU - Math.PI, end = rowY(Math.min(Y.under ? 9 : K.pivotAt + 0.2, ...[-14, 0, 14].map((d) => curve(Y.under || Y.ends, Math.abs(((a / RAD + d + 540) % 360) - 180)))) - K.underUp), P = path(a, end).filter((q) => !q.hang), l = P.at(-1).s;
-      const line = i === n ? first : Array.from({ length: m + 1 }, (_, j) => { const s = j / m * l; let q = 1; while (q < P.length - 1 && P[q].s < s) q++; const A = P[q - 1], C = P[q], f = clamp((s - A.s) / (C.s - A.s || 1), 0, 1), v = cover(mix(A.p[1], C.p[1], f)) ? -0.6 : j === m ? (Y.under ? 0.75 : 0.15) : Y.under && j > 5 ? 0.85 : Y.volume * K.underK; return G.point(A.p.map((w, d) => mix(w, C.p[d], f) + mix(A.n[d], C.n[d], f) * v), B.head); });
+      const line = i === n ? first : Array.from({ length: m + 1 }, (_, j) => { const s = j / m * l; let q = 1; while (q < P.length - 1 && P[q].s < s) q++; const A = P[q - 1], C = P[q], f = clamp((s - A.s) / (C.s - A.s || 1), 0, 1), v = cover(mix(A.p[1], C.p[1], f), mix(A.p[0], C.p[0], f)) > 0.6 ? 0.15 : j === m ? (Y.under ? 0.75 : 0.15) : Y.under && j > 5 ? 0.85 : Y.volume * K.underK; return G.point(A.p.map((w, d) => mix(w, C.p[d], f) + mix(A.n[d], C.n[d], f) * v), B.head); });
       if (last) for (let j = 0; j < m; j++) G.face([last[j], line[j], line[j + 1], last[j + 1]], mul(ink, K.shade * 0.6));
       first ??= line; last = line;
     }
@@ -105,11 +105,11 @@ export function sculptHair({ profile, skull, chin, crown, cover, joints: J, B, b
       grid.push(lines.map(({ u, spine, len: l }) => {
         const s = t * l; let q = 1; while (q < spine.length - 1 && spine[q].s < s) q++;
         const A = spine[q - 1], C = spine[q], f = C.s > A.s ? clamp((s - A.s) / (C.s - A.s), 0, 1) : 0, p = A.p.map((v, d) => mix(v, C.p[d], f)), n = A.n.map((v, d) => mix(v, C.n[d], f)), hang = mix(A.hang, C.hang, f), left = l - s;
-        const tip = Math.sqrt(1 - (1 - clamp(left / Math.max(0.6, Y.volume * 1.1), 0, 1)) ** 2), rise = smooth(s / 5), press = cover(p[1]);
+        const tip = Math.sqrt(1 - (1 - clamp(left / Math.max(0.6, Y.volume * 1.1), 0, 1)) ** 2), rise = smooth(s / 5), press = cover(p[1], p[0]);
         let v = mix(Y.crown ?? Y.volume * 0.6, Y.volume, rise) * (1 - (Y.groove ?? K.groove) * Math.abs(u) ** 2.4 * smooth(s / 4)) + odd * K.layer * smooth(s / 3);
         if (Y.curl) v += Y.curl * (Math.abs(Math.sin(s * Y.curlK * (0.85 + 0.3 * hash(i + 9)) + hash(i) * TAU + u * 1.1)) - 0.5) * smooth(s / 2);
         const wave = Y.wave ? Math.sin(s * Y.waveK + (odd ? 0.5 : 0)) * Y.wave * smooth((s - 5) / 6) : 0; v += wave * 0.6;
-        v = mix(Y.least ?? 0.12, Math.max(0.2, v), tip); if (press) v = mix(v, -0.45, press);
+        v = mix(Y.least ?? 0.12, Math.max(0.2, v), tip); if (press) v = mix(v, Math.min(v, hatted ? TUNING.voxel.hats.tuck : 0.1), smooth(press));
         const w = Math.atan2(p[2] - axis[1], p[0] - axis[0]), narrow = hang ? (Y.taper ?? 0.5) * smooth(1 - left / Math.max(1, l * 0.3)) * u * half * 5 : 0, sx = -Math.sin(w), sz = Math.cos(w), slide = wave * 0.7 - narrow;
         const g = [p[0] + n[0] * v + sx * slide, p[1] + n[1] * v, p[2] + n[2] * v + sz * slide], b = bonesAt(p, a0); // el mechón entero va con una sola cadena
         if (Y.braids && deg > Y.braids.tieFrom) { // …y al final se junta con los demás y entra por la liga
@@ -152,12 +152,12 @@ export function sculptHair({ profile, skull, chin, crown, cover, joints: J, B, b
     rope(pts, mix(T.a0, T.a1, 0.5) * RAD * s, s > 0 ? 1 : 2, T.plait);
   }
   // ——— EL MOÑO ———
-  if (Y.bun && !cover(crown - 0.5)) {
+  if (Y.bun && !hatted) {
     const Q = Y.bun, o = [c[0] + Q.x, crown + Q.y, c[2]], rows = 6, n = 10; let last = null;
     for (let j = 0; j <= rows; j++) { const f = j / rows * Math.PI, R = Array.from({ length: n }, (_, k) => { const g = k / n * TAU + f * 0.7, w = Math.sin(f) * Q.r * (1 + 0.07 * Math.cos(k * Math.PI)); return G.point([o[0] + Math.cos(g) * w, o[1] + Math.cos(f) * Q.r * 0.86, o[2] + Math.sin(g) * w], B.head); }); if (last) for (let k = 0; k < n; k++) { const m = (k + 1) % n; G.face([last[k], last[m], R[m], R[k]], k % 2 ? mul(ink, K.grooveShade) : j < 3 ? mul(ink, K.shine.k * 0.6) : ink); } last = R; }
   }
   // qué puntos del cráneo quedan tapados del todo: esas caras no se dibujan (`voxel.js`)
-  const hides = (p) => { const a = Math.atan2(p[2] - axis[1], p[0] - axis[0]) / RAD; return Y.volume > 0.65 && !cover(p[1]) && [-20, 0, 20].every((d) => p[1] > rowY(Math.min(1, curve(Y.ends, Math.abs(((a + d + 540) % 360) - 180))) - K.hideUp)); };
+  const hides = (p) => { const a = Math.atan2(p[2] - axis[1], p[0] - axis[0]) / RAD; return Y.volume > 0.65 && [-20, 0, 20].every((d) => p[1] > rowY(Math.min(1, curve(Y.ends, Math.abs(((a + d + 540) % 360) - 180))) - K.hideUp)); };
   // y, donde el cráneo es más cuadrado que su óvalo (la nuca, contra el cuello), lo que asoma es pelo y no piel
   const under = mul(ink, K.shade * 0.6), tint = (p) => (ties.some((q) => p[0] < q[0] + 1.6 && Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < Y.braids.r * 2.1) || Y.under && p[0] < axis[0] && p[1] > rowY(curve(Y.nape, Math.abs(Math.atan2(p[2] - axis[1], p[0] - axis[0])) / RAD)) ? under : null);
   return { ...G.mesh(), hides, tint };
