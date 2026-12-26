@@ -128,8 +128,8 @@ export function chairFit(carved, chair) {
   const pose = { rot: new Float32Array(BONES.length * 3), root: [0, 0, 0] };
   seatLegs(rig, pose, M);
   const { M: Mb, T } = boneMatrices(carved.joints, pose), J = carved.joints, P = carved.positions, S = carved.skin;
-  const low = new Set([B.hips, B.thighR, B.thighL]), trunk = new Set([B.hips, B.thighR, B.thighL, B.spine]);
-  const feet = new Set([B.footR, B.footL]), body = [];
+  const low = new Set([B.hips, B.thighR, B.thighL]), trunk = new Set([B.hips, B.thighR, B.thighL, B.spine, B.chest]);
+  const feet = new Set([B.footR, B.footL, B.toeR, B.toeL]), body = [];
   let seatY = Infinity, backX = Infinity, hipHalf = 0, footY = Infinity, footX0 = Infinity, footX1 = -Infinity, footHalf = 0, footIn = Infinity;
   for (let i = 0; i < S.length; i++) {
     const b = S[i];

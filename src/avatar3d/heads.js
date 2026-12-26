@@ -11,7 +11,7 @@ export function headProfile(cast, look) {
 }
 
 /** Separa del cuerpo grueso las piezas de la cabeza y las talla a resolución fina. */
-export function carveHead({ groups, gbox, keep = null, shared = null, owner, bone, at, faceColor, P, W, H, floor, headBone }) {
+export function carveHead({ groups, gbox, keep = null, owner, bone, at, faceColor, P, W, H, floor, headBone, cut = 0 }) {
   const cx0 = W / 2, cy0 = W / 2;
   const RD = TUNING.voxel.round, S2 = RD.scale, fine = new Set(RD.fine);
   const isFine = groups.map((G) => fine.has(G.id));
@@ -40,13 +40,12 @@ export function carveHead({ groups, gbox, keep = null, shared = null, owner, bon
     return u ** sh.n + v ** sh.n + w ** sh.n <= sh.slack;
   };
   const againstOther = (g, x, y, r) => {
-    if (groups[g].id !== "head") return false; // sólo el cráneo: el pelo se redondea como siempre
+    if (groups[g].id !== "head") return false; // sólo el cráneo
     for (const [dx, dy, dr] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
       const qx = x + dx, qy = y + dy, qr = r + dr;
       if (qx < 0 || qy < 0 || qr < 0 || qx >= W || qy >= W || qr >= H) continue;
       const o = owner[at(qx, qy, qr)];
-      // con la misma forma (`shared`: el pelo pegado) la unión no queda afuera: se redondean juntos
-      if (o >= 0 && o !== g && !(shared?.has(g) && shared.has(o)) && (isFine[o] || groups[o].id === "neck")) return true;
+      if (o >= 0 && o !== g && (isFine[o] || groups[o].id === "neck")) return true;
     }
     return false;
   };
@@ -63,8 +62,10 @@ export function carveHead({ groups, gbox, keep = null, shared = null, owner, bon
     fbone[i] = headBone;
   }
   const toCoarse = (X, Y, R) => [fx0 + X / S2, fy0 + Y / S2, fr0 + R / S2];
-  const fineColor = (g, X, Y, R, dir) => faceColor(g, fx0 + Math.floor(X / S2), fy0 + Math.floor(Y / S2), fr0 + Math.floor(R / S2), dir);
-  const fineMesh = greedy(fowner, fbone, [FW, FD, FH], 0, fat, fineColor, (X, Y, R) => P(...toCoarse(X, Y, R)), true);
+  // en la curva del frente, el costado de cada escalón es del color que esa celda tiene de frente: si no, un lente o una boca se veían rotos
+  const headG = groups.findIndex((G) => G.id === "head"), curve = headG < 0 || gbox[headG][1] < 0 ? W : gbox[headG][3] - RD.faceCells + 1;
+  const fineColor = (g, X, Y, R, dir) => faceColor(g, fx0 + Math.floor(X / S2), fy0 + Math.floor(Y / S2), fr0 + Math.floor(R / S2), g === headG && dir !== 3 && dir !== 5 && fy0 + Y / S2 >= curve ? 2 : dir);
+  const fineMesh = greedy(fowner, fbone, [FW, FD, FH], 0, fat, fineColor, (X, Y, R) => P(...toCoarse(X, Y, R)), true, { cut: cut * S2, over: RD.overCells * S2 });
   // LA LUZ DE UNA FORMA REDONDA: la normal de cada vértice se lleva hacia la de la superelipsoide de su grupo
   const smooth = new Set(RD.smooth.groups), k = RD.smooth.k;
   const pos = fineMesh.positions, nrm = fineMesh.normals, grp = fineMesh.groups;

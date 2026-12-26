@@ -376,6 +376,7 @@ const drawFacialHair = ({ g, p, view }: Ctx) => {
       fill(g, 12, 13, 16, 17, tone(p.skin, -0.2));
     } else fill(g, 17, 18, 11, 24, hair);
   } else if (p.facial_hair === "mustache") {
+    as("face"); // it sits on the front of the face only, like the mouth
     if (view === "front") fill(g, 15, 15, 16, 19, hair);
     else if (view === "side") fill(g, 15, 15, 21, 23, hair);
   }
@@ -738,6 +739,11 @@ const drawShoes = ({ g, geo, p }: Ctx) => {
       fill(g, s.r0, s.r0, s.c0, s.c1, p.skin);
       fill(g, s.r1, s.r1, s.c0, s.c1, main);
       for (let c = s.c0 + 1; c <= s.c1; c += 2) put(g, s.r0, c, main);
+    } else if (id === "flipflops") {
+      // the V strap: it leaves from between the big toe and the rest
+      fill(g, s.r0, s.r0, s.c0, s.c1, p.skin);
+      fill(g, s.r1, s.r1, s.c0, s.c1, main);
+      put(g, s.r0, leg.toe !== 0 ? s.c0 + Math.floor((s.c1 - s.c0) / 2) : s.c0 + 2, main);
     } else if (id === "flats") {
       fill(g, s.r0, s.r0, s.c0 + 1, s.c1 - 1, p.skin);
       fill(g, s.r1, s.r1, s.c0, s.c1, main);
@@ -879,6 +885,13 @@ const drawSanta = ({ g, p, view }: Ctx, hat: Piece) => {
 
 // ——— Accessories ———
 
+/** Whether a painted cell is hair (its colour, its light or its shade): what is worn under it does not show. */
+const isHair = (g: Cells, r: number, c: number, p: DressedProfile) => {
+  if (p.hair.style === "bald") return false;
+  const hair = p.hair.color;
+  return [hair, tone(hair, 0.28), tone(hair, -0.28)].some((h) => h.toLowerCase() === g[r]?.[c]?.toLowerCase());
+};
+
 const drawAccessories = ({ g, p, view }: Ctx) => {
   for (const a of p.accessories) {
     if (a.id === "santa") continue; // drawn last, with its own margin
@@ -886,6 +899,9 @@ const drawAccessories = ({ g, p, view }: Ctx) => {
     const dark = tone(hex, -0.3);
     if (view === "back" && a.id !== "bandHat" && a.id !== "hat" && a.id !== "cap" && a.id !== "headband" && a.id !== "scarf") continue;
     as(`acc.${a.id}`);
+    const rim = tone(hex, -0.6);
+    // the arm of the glasses goes under the hair: it only shows where the temple is bare
+    const temple = (r: number, ink: string = hex) => { for (let c = 16; c <= 19; c++) if (!isHair(g, r, c, p)) put(g, r, c, ink); };
     switch (a.id) {
       case "glasses":
         if (view === "front")
@@ -899,7 +915,7 @@ const drawAccessories = ({ g, p, view }: Ctx) => {
           fill(g, 11, 11, 20, 23, hex);
           fill(g, 14, 14, 20, 23, hex);
           fill(g, 12, 13, 23, 23, hex);
-          fill(g, 12, 12, 16, 19, hex);
+          temple(12);
         }
         if (view === "front") fill(g, 12, 12, 17, 18, hex);
         break;
@@ -908,12 +924,15 @@ const drawAccessories = ({ g, p, view }: Ctx) => {
           fill(g, 11, 13, 13, 16, hex);
           fill(g, 11, 13, 19, 22, hex);
           fill(g, 11, 11, 17, 18, hex);
-          put(g, 11, 14, "#6b7280");
-          put(g, 11, 20, "#6b7280");
+          for (const c of [13, 19]) fill(g, 11, 11, c, c + 3, rim); // coloured lenses under a dark rim
+          fill(g, 11, 11, 17, 18, rim);
+          put(g, 12, 14, tone(hex, 0.4));
+          put(g, 12, 20, tone(hex, 0.4));
         } else {
           fill(g, 11, 13, 20, 23, hex);
-          fill(g, 11, 11, 16, 19, hex);
-          put(g, 11, 22, "#6b7280");
+          fill(g, 11, 11, 20, 23, rim);
+          temple(11, rim);
+          put(g, 12, 22, tone(hex, 0.4));
         }
         break;
       case "earrings":

@@ -1,7 +1,7 @@
 // layer.js — LA GENTE DE TSURU EN 3D: UN ESQUELETO POR PERSONA, LA MALLA POR ASPECTO.
 //
 // El modelo tallado (`voxel.js`, por `models.js`) se vuelve una geometría INDEXADA con el hueso de cada vértice, compartida por
-// todas las personas que se visten igual. Cada persona tiene su esqueleto de 16 huesos y por cuadro sólo cambian sus rotaciones
+// todas las personas que se visten igual. Cada persona tiene su esqueleto y por cuadro sólo cambian sus rotaciones
 // (`gait.js → gaitPose`); los cuerpos se dibujan juntos (`batch.js`), y de lejos con menos caras (`lod.js`).
 //
 // Las personas se piden por DUEÑO (el objeto que la entrega cada cuadro: el actor del paseo, un peatón): una
@@ -16,7 +16,7 @@ import { reachArms, legScale } from "./skeleton.js";
 import { costumePieces, costumeReach, heldPieces, heldReach, robedBody } from "./costumes.js";
 import { chairMeshes, seatInChair } from "./wheelchair.js";
 import { modelFor, pumpModels } from "./models.js";
-import { advanceGait, gaitPose, newGait } from "./gait.js";
+import { advanceGait, pushHair, gaitPose, newGait } from "./gait.js";
 import { createPeopleBatch } from "./batch.js";
 import { farBodies } from "./lod.js";
 
@@ -33,7 +33,7 @@ export function buildGeometry(carved) {
   for (let i = 0; i < lin.length; i++) lin[i] = toLinear(carved.colors[i]);
   g.setAttribute("color", new BufferAttribute(lin, 3));
   const n = carved.skin.length, idx = new Uint16Array(n * 4), w = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) { idx[i * 4] = carved.skin[i]; w[i * 4] = 1; }
+  for (let i = 0; i < n; i++) { idx[i * 4] = carved.skin[i]; const k = (carved.blend?.[i] || 0) / 255; w[i * 4] = 1 - k; idx[i * 4 + 1] = carved.skin2?.[i] || 0; w[i * 4 + 1] = k; }
   g.setAttribute("skinIndex", new Uint16BufferAttribute(idx, 4));
   g.setAttribute("skinWeight", new BufferAttribute(w, 4));
   g.setIndex(new BufferAttribute(carved.indices, 1));
@@ -285,7 +285,8 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
       // (lo que se movió se cuenta siempre: con eso ruedan las ruedas de la silla)
       const moved0 = p.lx === undefined ? 0 : Math.hypot(o.X - p.lx, o.Z - p.lz), moved = moved0 < 3 ? moved0 : 0;
       const dt = p.lt === undefined ? 0 : Math.min(0.1, now - p.lt);
-      p.lx = o.X; p.lz = o.Z; p.lt = now;
+      const vx = dt > 0 && moved0 < 3 ? (o.X - (p.lx ?? o.X)) / dt : 0, vz = dt > 0 && moved0 < 3 ? (o.Z - (p.lz ?? o.Z)) / dt : 0, vy = dt > 0 ? (o.Y - (p.ly ?? o.Y)) / dt : 0, spin = dt > 0 ? Math.atan2(Math.sin(o.facing - (p.lf ?? o.facing)), Math.cos(o.facing - (p.lf ?? o.facing))) / dt : 0;
+      p.lx = o.X; p.lz = o.Z; p.lt = now; p.ly = o.Y; p.lf = o.facing;
       // (`rollM`: lo que rodó sin moverse de lugar, la vista previa del editor)
       p.dist = (p.dist || 0) + moved + (o.rollM || 0);
       let gait = o.gait;
@@ -293,6 +294,7 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
         gait = p.gait ??= newGait();
         advanceGait(gait, moved, dt, shape.rig.hip * cellM); // su zancada, de SU cadera: una persona alta da pasos más largos
       }
+      { const c = Math.cos(o.facing), s = Math.sin(o.facing); pushHair(gait, vx * c + vz * s, vz * c - vx * s, Math.abs(vy) < 20 ? vy : 0, Math.abs(spin) < 25 ? spin : 0, dt); }
       // FUERA DE CÁMARA (con su sombra y todo): ya dio su paso, y no hay para qué posarla
       p.away = away(o.X, o.Y + 1, o.Z, OFFSCREEN_M);
       if (p.away) { p.root.visible = false; batch.show(p.it, false); if (p.towel) p.towel.visible = false; return true; }

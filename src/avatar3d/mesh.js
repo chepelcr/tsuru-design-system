@@ -17,7 +17,7 @@ export function rgb(hex) {
  * (entre huesos distintos sí, porque al animarse se separan). `toFrame` lleva un punto de la rejilla (x, y,
  * fila) al marco del avatar, y la vuelta de cada cara se decide ahí, con su normal: CCW vista desde afuera.
  */
-export function greedy(owner, bone, W, H, at, faceColor, toFrame, withGroups = false) {
+export function greedy(owner, bone, W, H, at, faceColor, toFrame, withGroups = false, { cut = 0, over = 0 } = {}) {
   // `W` es el ancho de una rejilla cúbica en planta (W × W × H) o las tres medidas [ancho, fondo, alto]
   const dims = Array.isArray(W) ? W : [W, W, H];
   const P = [], Nn = [], C = [], S = [], I = [], Gv = [];
@@ -32,6 +32,9 @@ export function greedy(owner, bone, W, H, at, faceColor, toFrame, withGroups = f
   for (const D of DIRS) {
     const a = D.axis, u = (a + 1) % 3, v = (a + 2) % 3;
     const du = dims[u], dv = dims[v];
+    // `cut`: ninguna cara pasa de esas filas (para deformarla después sin que se abra); `over`: cada cara se pasa un pelo de su
+    // borde, y así donde una cara grande topa con varias chicas no asoma el fondo
+    const stopU = cut && u === 2, stopV = cut && v === 2;
     const mask = new Int32Array(du * dv);
     const keys = [];
     // la normal de la cara en el marco del avatar (X adelante, Y arriba, Z derecha)
@@ -60,15 +63,15 @@ export function greedy(owner, bone, W, H, at, faceColor, toFrame, withGroups = f
         const id = mask[j * du + i];
         if (id < 0) { i++; continue; }
         let w = 1;
-        while (i + w < du && mask[j * du + i + w] === id) w++;
+        while (i + w < du && !(stopU && (i + w) % cut === 0) && mask[j * du + i + w] === id) w++;
         let h = 1;
-        grow: while (j + h < dv) {
+        grow: while (j + h < dv && !(stopV && (j + h) % cut === 0)) {
           for (let k = 0; k < w; k++) if (mask[(j + h) * du + i + k] !== id) break grow;
           h++;
         }
         for (let y = 0; y < h; y++) for (let k = 0; k < w; k++) mask[(j + y) * du + i + k] = -1;
         const corner = (ii, jj) => { const p = [0, 0, 0]; p[a] = plane; p[u] = ii; p[v] = jj; return toFrame(p[0], p[1], p[2]); };
-        const c = [corner(i, j), corner(i + w, j), corner(i + w, j + h), corner(i, j + h)];
+        const c = [corner(i - over, j - over), corner(i + w + over, j - over), corner(i + w + over, j + h + over), corner(i - over, j + h + over)];
         // CCW vista desde afuera: si el producto vectorial no apunta como la normal, se invierte la vuelta
         const e1 = [c[1][0] - c[0][0], c[1][1] - c[0][1], c[1][2] - c[0][2]];
         const e2 = [c[2][0] - c[0][0], c[2][1] - c[0][1], c[2][2] - c[0][2]];
@@ -90,4 +93,11 @@ export function greedy(owner, bone, W, H, at, faceColor, toFrame, withGroups = f
     positions: new Float32Array(P), normals: new Float32Array(Nn), colors: new Float32Array(C),
     skin: new Uint8Array(S), indices: new Uint32Array(I), groups: withGroups ? Gv : undefined,
   };
+}
+
+/** Los dos huesos de cada vértice y cuánto pesa el segundo (0 a 255), en un atributo de cuatro bytes. */
+export function bonesOf({ skin, skin2, blend }) {
+  const out = new Uint8Array(skin.length * 4);
+  for (let v = 0; v < skin.length; v++) { out[v * 4] = skin[v]; out[v * 4 + 1] = skin2?.[v] ?? skin[v]; out[v * 4 + 2] = blend?.[v] || 0; }
+  return out;
 }

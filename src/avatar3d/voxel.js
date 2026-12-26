@@ -25,20 +25,31 @@
 // la capa propia de la parte (el antebrazo detrás de una manga corta). La tapa toma su fila de frente y la
 // cara de abajo es el lado más oscuro.
 //
-// El resultado es UNA malla en celdas, con el índice de hueso de cada vértice (16 huesos, `BONES`), lista
+// El resultado es UNA malla en celdas, con el índice de hueso de cada vértice (sus huesos, `BONES`), lista
 // para un `SkinnedMesh`: cada parte es rígida en su hueso. Puro: sin DOM ni three.js, para correr en un
 // Worker y en Node.
 import TUNING from "./tuning.json";
 import { carveHead } from "./heads.js";
-import { carveShoes } from "./shoes.js";
+import { sculptHair } from "./hair.js";
+import { belly, buildOf, faceBuild, sculptBody, toneKey } from "./body.js";
 import { greedy, rgb } from "./mesh.js";
 import { composeAvatar } from "../avatar/compose";
-import { DEFAULT_AVATAR } from "../avatar/schema";
+import { DEFAULT_AVATAR, pieceColor } from "../avatar/schema";
+import { tone } from "../pixel/raster";
 
 export const BONES = ["hips", "spine", "neck", "head",
   "upperArmR", "lowerArmR", "handR", "upperArmL", "lowerArmL", "handL",
-  "thighR", "shinR", "footR", "thighL", "shinL", "footL"];
-export const PARENT = [-1, 0, 1, 2, 1, 4, 5, 1, 7, 8, 0, 10, 11, 0, 13, 14];
+  "thighR", "shinR", "footR", "thighL", "shinL", "footL",
+  // los que vinieron después van al final, para que los números de los primeros dieciséis no cambien (`gait.js` y los bailes los usan)
+  "chest", "clavicleR", "clavicleL", "thumbR", "indexR", "indexTipR", "fingersR", "fingersTipR",
+  "thumbL", "indexL", "indexTipL", "fingersL", "fingersTipL", "toeR", "toeL",
+  // el pelo que cuelga: atrás, a la derecha y a la izquierda, cada uno con su punta
+  "hairB", "hairTipB", "hairR", "hairTipR", "hairL", "hairTipL"];
+export const PARENT = [-1, 0, 16, 2, 17, 4, 5, 18, 7, 8, 0, 10, 11, 0, 13, 14, 1, 16, 16, 6, 6, 20, 6, 22, 9, 9, 25, 9, 27, 12, 15, 3, 31, 3, 33, 3, 35];
+/** Los huesos en orden de padre a hijo. */
+export const BONE_ORDER = (() => { const out = [], put = (p) => PARENT.forEach((q, b) => { if (q === p) { out.push(b); put(b); } }); put(-1); return out; })();
+/** Una postura en reposo: un giro por hueso y la cadera en su sitio. */
+export const restPose = () => ({ rot: new Float32Array(BONES.length * 3), root: [0, 0, 0] });
 const B = Object.fromEntries(BONES.map((b, i) => [b, i]));
 
 const VOX = TUNING.voxel;
@@ -55,18 +66,17 @@ const GROUPS = [
   { id: "torso", parts: ["torso"], bone: "spine", plan: "torso" },
   { id: "skirt", parts: ["skirt"], bone: "hips", plan: "skirt" },
   // el bolso ANTES que los brazos: la bolsa de tela cuelga al costado y el brazo va por delante
-  { id: "bag", parts: ["bag"], bone: "spine", plan: "box" },
+  { id: "bag", parts: ["bag"], bone: "chest", plan: "box" },
   { id: "armR", parts: ["armR.upper", "armR.lower", "armR.hand"], limb: ["upperArmR", "lowerArmR", "handR"], plan: "limb" },
   { id: "armL", parts: ["armL.upper", "armL.lower", "armL.hand"], limb: ["upperArmL", "lowerArmL", "handL"], plan: "limb" },
   { id: "head", parts: ["head"], bone: "head", plan: "head", nose: true },
-  { id: "hair", parts: ["hair"], bone: "head", plan: "head", back: true },
-  { id: "acc.scarf", parts: ["acc.scarf"], bone: "spine", plan: "torso" },
+  { id: "acc.scarf", parts: ["acc.scarf"], bone: "chest", plan: "torso" },
   { id: "acc.headband", parts: ["acc.headband"], bone: "head", plan: "head" },
   { id: "acc.bandHat", parts: ["acc.bandHat"], bone: "head", plan: "head" },
   { id: "acc.santa", parts: ["acc.santa"], bone: "head", plan: "head" },
   { id: "acc.santaTail", parts: ["acc.santaTail"], bone: "head", plan: "head" },
   { id: "acc.pompom", parts: ["acc.pompom"], bone: "head", plan: "head" },
-  { id: "acc.drum", parts: ["acc.drum"], bone: "spine", plan: "box" },
+  { id: "acc.drum", parts: ["acc.drum"], bone: "chest", plan: "box" },
   { id: "acc.cap", parts: ["acc.cap"], bone: "head", plan: "head" },
   { id: "acc.hat", parts: ["acc.hat"], bone: "head", plan: "brim" },
   { id: "acc.headphones", parts: ["acc.headphones"], bone: "head", plan: "box" },
@@ -93,7 +103,32 @@ export const hipRows = (carved) => carved.joints[BONES.indexOf("thighR")][1];
 export function rigOf(carved) {
   const at = (name) => carved.joints[BONES.indexOf(name)];
   return { hip: hipRows(carved), hipX: at("thighR")[0], hipZ: Math.abs(at("thighR")[2]), knee: at("shinR")[1], ankle: at("footR")[1], tall: carved.tall, crown: carved.crown,
-    seatDrop: seatDropOf(carved), shinFront: shinFrontOf(carved), hipsBack: hipsBackOf(carved) };
+    seatDrop: seatDropOf(carved), build: carved.build, ball: Math.max(1, at("toeR")[0] - at("footR")[0]), shinFront: shinFrontOf(carved), hipsBack: hipsBackOf(carved) };
+}
+
+/** LAS PATILLAS DE LOS ANTEOJOS (`voxel.eyewear`): del lente a la oreja, pegadas a la cabeza y por debajo del pelo. */
+function temples(profile, head, drawn, floor, earFront) {
+  const E = VOX.eyewear, worn = profile.accessories?.find((a) => E.row[`acc.${a.id}`] != null); if (!worn) return null;
+  const top = drawn[`acc.${worn.id}`]?.findIndex((row) => row.some(Boolean)) ?? -1; if (top < 0) return null;
+  const y = floor - top - E.row[`acc.${worn.id}`], hex = pieceColor("accessory", worn), ink = rgb(worn.id === "sunglasses" ? tone(hex, -0.6) : hex), HP = head.positions;
+  // la cara a esa altura: hasta dónde llega de frente junto al lente, y qué tan ancha es
+  let front = -99, half = 0;
+  for (let i = 0; i < HP.length; i += 3) if (Math.abs(HP[i + 1] - y) < 1.6 && Math.abs(HP[i + 2]) > 2.5 && Math.abs(HP[i + 2]) < E.lens) front = Math.max(front, HP[i]);
+  for (let i = 0; i < HP.length; i += 3) if (Math.abs(HP[i + 1] - y) < 1.6 && HP[i] < front - 1.5 && HP[i] > front - 4.5) half = Math.max(half, Math.abs(HP[i + 2]));
+  half = Math.min(half, 6.95); // sin contar el pelo if (front < -90 || !half) return null;
+  const out = { p: [], n: [], c: [], i: [] }, back = Math.min(front - 3, earFront ?? front - E.backCells);
+  const h = E.high / 2, t = E.thick, turn = 1.6;
+  // un listón que sigue una línea (adelante, a la derecha): su cara de afuera, la de adentro, la de arriba y la de abajo
+  const face = (q, n) => { const at = out.p.length / 3; for (const p of q) { out.p.push(...p); out.n.push(...n); out.c.push(...ink); } out.i.push(at, at + 1, at + 2, at, at + 2, at + 3, at, at + 2, at + 1, at, at + 3, at + 2); };
+  for (const s of [1, -1]) {
+    const line = [[front + 0.06, E.lens - 0.1], [front - 0.25, (E.lens + half) / 2 + 0.25], [front - turn, half + 0.02], [back, half + 0.02]].map(([x, z]) => [x, z * s]);
+    for (let k = 0; k < 3; k++) {
+      const [a, b] = [line[k], line[k + 1]], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l], o = n[0] + n[1] * s > 0 || (k === 2 && n[1] * s > 0) ? n : [-n[0], -n[1]];
+      const at = (p, v, d) => [p[0] + o[0] * d, y + v, p[1] + o[1] * d];
+      face([at(a, -h, t), at(b, -h, t), at(b, h, t), at(a, h, t)], [o[0], 0, o[1]]); face([at(a, h, 0), at(b, h, 0), at(b, h, t), at(a, h, t)], [0, 1, 0]); face([at(a, -h, 0), at(b, -h, 0), at(b, -h, t), at(a, -h, t)], [0, -1, 0]);
+    }
+  }
+  const n = out.p.length / 3; return { positions: new Float32Array(out.p), normals: new Float32Array(out.n), colors: new Float32Array(out.c), skin: new Uint8Array(n).fill(B.head), indices: new Uint32Array(out.i) };
 }
 
 /** CUÁNTO SE EXTIENDE LA PELVIS DETRÁS DE LA ARTICULACIÓN DEL MUSLO (celdas): sentada, el muslo acostado arranca en
@@ -135,7 +170,8 @@ function seatDropOf(carved) {
   // se apoya el MUSLO, no la pelvis: la pelvis de Tsuru baja más que el muslo acostado y, apoyada ella, el muslo
   // flotaba sobre el asiento con un hueco y la silueta salía en dos escalones. Lo que baja de la pelvis queda
   // dentro del asiento
-  const drop = back;
+  // y el muslo se aplasta un poco contra el asiento
+  const drop = back * 0.78;
   seatDrops.set(carved, drop);
   return drop;
 }
@@ -184,7 +220,8 @@ export function headBackOf(profile) {
 }
 
 function carve(profile, headOnly) {
-  const V = views(profile);
+  // se talla SIN pelo: el cráneo queda entero y el pelo se le pone encima, de mechones (`hair.js`)
+  const V = views({ ...profile, hair: { ...profile.hair, style: "bald" } });
   // la cabeza sobre el cuello; el busto talla la misma y la devuelve adelante para su bronce (`busts.js`)
   V.side = alignHead(V.side, headBackOf(profile));
   const W = V.front.width, H = V.front.height;
@@ -236,15 +273,8 @@ function carve(profile, headOnly) {
   const groups = [];
   // lo que talló la cabeza y lo que el pelo ORIGINAL de Tsuru le habría tapado: la forma redonda de la cabeza y del
   // pelo sale de esas cajas (`heads.js`), las de siempre, aunque el pelo que envuelve se quede con más celdas
-  const headClaim = new Uint8Array(N), origHair = new Uint8Array(N), hairUnderHat = new Uint8Array(N);
-  // EL PELO SE REDONDEA CON LA CABEZA: medido sobre su propia caja, el pelo de atrás de un corto es una cáscara de
-  // cinco celdas de fondo y su planta la volvía un lente, así que a los lados asomaba una franja de piel entre el pelo
-  // y la cara. Medido sobre la caja de cabeza y pelo juntos, sigue la curva de la cabeza
-  let headMask = null;
-  const withHead = (F, S) => headMask && {
-    F: F.map((row, r) => Uint8Array.from(row, (v, c) => v | headMask.F[r][c])),
-    S: S.map((row, r) => Uint8Array.from(row, (v, c) => v | headMask.S[r][c])),
-  };
+  const masks = {};
+  const headClaim = new Uint8Array(N);
   for (const G of GROUPS) {
     const present = G.parts.filter((p) => V.front.parts.layers[p] || V.side.parts.layers[p] || backLayers[p]);
     if (!present.length) continue;
@@ -268,15 +298,10 @@ function carve(profile, headOnly) {
       S = union([V.side.parts.layers], present);
     }
     const gi = groups.push(group) - 1;
+    masks[G.id] = { F, S, gi };
     const plan = VOX.plan[G.plan] || null;
     let box = null;
-    if (G.id === "hair") {
-      claimCells(F, S, plan, (x, y, r) => { origHair[at(x, y, r)] = 1; }, withHead(F, S));
-      S = napeHair(V, wrapHair(V, S), backLayers.hair);
-      box = withHead(F, S);
-    }
     if (G.id === "head") {
-      headMask = { F, S };
       for (let r = 0; r < H; r++) for (let c = W - 1; c >= 0; c--) if (S[r][c]) { headFront[r] = c; break; }
     }
     claimCells(F, S, plan, (x, y, r) => {
@@ -297,27 +322,11 @@ function carve(profile, headOnly) {
       }
     }
   }
-  // ——— EL PELO VA DEBAJO DEL SOMBRERO: Tsuru dibuja el pelo entero en su capa aunque el sombrero lo tape, y de
-  // frente el pelo grande (el afro) asoma a los lados de la gorra. Tallado, eso rodeaba la gorra con pelo por los
-  // lados y por arriba. De la fila de abajo del sombrero para arriba manda el sombrero: el pelo empieza debajo ———
-  {
-    const hairG = groups.findIndex((G) => G.id === "hair");
-    const hatG = new Set(groups.map((G, g) => (HAT_GROUPS.has(G.id) && G.id !== "acc.headband" ? g : -1)).filter((g) => g >= 0));
-    if (hairG >= 0 && hatG.size) {
-      // la fila de abajo de la COPA del sombrero (sin el ala de un sombrero de ala, que baja más afuera)
-      let bottom = -1;
-      for (let r = 0; r < H; r++) for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) if (hatG.has(owner[at(x, y, r)])) bottom = Math.max(bottom, r);
-      for (let r = 0; r < bottom; r++) for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
-        const i = at(x, y, r);
-        if (owner[i] === hairG) { owner[i] = -1; hairUnderHat[i] = 1; }
-      }
-    }
-  }
   // ——— LA QUIJADA NO CUELGA DETRÁS DEL CUELLO: con la cabeza corrida hacia atrás, las filas de abajo de la cabeza
   // (donde se angosta) quedaban detrás del cuello y, sin pelo que las tapara, se veían como un chonguito en la nuca.
-  // Ahí el cráneo empieza donde termina el pelo o, sin pelo, una celda detrás del cuello, como en el dibujo ———
+  // Ahí el cráneo empieza una celda detrás del cuello, como en el dibujo ———
   {
-    const skull = V.side.parts.layers.head, hairG = groups.findIndex((G) => G.id === "hair");
+    const skull = V.side.parts.layers.head;
     const neckBack = (V.side.parts.layers.neck || []).map(spanOf).find(Boolean)?.[0] ?? -1;
     let full = 0;
     for (const row of skull || []) { const sp = spanOf(row); if (sp) full = Math.max(full, sp[1] - sp[0] + 1); }
@@ -328,9 +337,7 @@ function carve(profile, headOnly) {
       for (let r = chin - 3; r <= chin; r++) {
         const hs = spanOf(skull[r]);
         if (!hs || hs[1] - hs[0] + 1 >= full - 1) continue;
-        let hairFront = -1;
-        for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) if (hairG >= 0 && owner[at(x, y, r)] === hairG) hairFront = Math.max(hairFront, y);
-        const from = hairFront >= 0 ? hairFront + 1 : neckBack - 1;
+        const from = neckBack - 1;
         for (let y = 0; y < from; y++) for (let x = 0; x < W; x++) if (owner[at(x, y, r)] === headGi) owner[at(x, y, r)] = -1;
       }
     }
@@ -392,7 +399,6 @@ function carve(profile, headOnly) {
     if (gi === neckGi && (!hex || hex === neckInk)) hex = profile.skin;
     if (gi === headGi && ears.has(at(x, y, r))) hex = ears.get(at(x, y, r)); // la oreja, de su tono por todos lados
     // LA RAYA DEL PELO: Tsuru la pinta de piel arriba, al frente; en 3D era un rectángulo de piel sobre el pelo
-    if (gi === hairGi && hex === profile.skin) hex = profile.hair?.color || null;
     const base = rgb(hex || fallback[gi]);
     return dir === 5 ? base.map((v) => v * VOX.underK) : base;
   };
@@ -403,9 +409,9 @@ function carve(profile, headOnly) {
   const cx0 = W / 2, cy0 = W / 2;
   const P = (x, y, r) => [y - cy0, floor - r, cx0 - x];
   // ——— LAS OREJAS (`voxel.ears`): de frente, donde Tsuru pinta la oreja (una celda de piel en sombra a cada lado, a la
-  // altura de los ojos, que sobresale de la cara); de fondo, donde la pinta de costado o, si el pelo la tapa, justo
-  // delante del pelo. No se redondean: el redondeo de la cabeza se las comía y el pelo que envuelve las tapaba ———
-  const hairGi = groups.findIndex((G) => G.id === "hair"), ears = new Map();
+  // altura de los ojos, que sobresale de la cara); de fondo, donde la pinta de costado o, si
+  // no se ve, a media cabeza. No se redondean: el redondeo de la cabeza se las comía ———
+  const ears = new Map();
   if (headGi >= 0) {
     const FH = V.front.parts.layers.head, seenF = V.front.parts.tags, sideH = V.side.parts.layers.head;
     for (let r = 3; r < H - 3; r++) {
@@ -421,9 +427,6 @@ function carve(profile, headOnly) {
         let y0 = -1, y1 = -1;
         sideH[r]?.forEach((v, y) => { if (v && V.side.cells[r][y] === ink) { if (y0 < 0) y0 = y; y1 = y; } });
         if (y0 < 0) { const hs = spanOf(sideH[r]); if (!hs) continue; y0 = Math.round((hs[0] + hs[1]) / 2) - 1; y1 = y0 + 1; }
-        let front = -1;
-        for (let y = 0; y < W; y++) if (hairGi >= 0 && owner[at(x, y, r)] === hairGi) front = y;
-        if (front >= y0) { y1 = front + (y1 - y0) + 1; y0 = front + 1; }
         y1 = Math.min(y1, y0 + VOX.ears.depthCells - 1);
         // (los huesos ya se repartieron: la celda que se va pierde el suyo, la oreja toma el de la cabeza)
         for (let y = 0; y < W; y++) {
@@ -434,48 +437,32 @@ function carve(profile, headOnly) {
       }
     }
   }
-  // la caja de la forma redonda de la cabeza: la de siempre (con el pelo original de Tsuru); el pelo se redondea con
-  // la suya de ahora, que llega hasta la frente (con la de antes se le recortaba esa columna y la frente quedaba al aire)
-  // UN SOMBRERO SE PONE, NO SE APOYA: lo que el sombrero le tomó a la cabeza y al pelo sigue contando para su
+  // la caja de la forma redonda de la cabeza: la de siempre.
+  // UN SOMBRERO SE PONE, NO SE APOYA: lo que el sombrero le tomó a la cabeza sigue contando para su
   // forma. Sin eso la cabeza se redondeaba en la caja que le dejaba el sombrero —una esfera entera debajo de él— y
   // el sombrero quedaba encima como una tapa; con la caja de antes, la coronilla queda adentro del sombrero
   const hats = new Set(groups.map((G, g) => (HAT_GROUPS.has(G.id) ? g : -1)).filter((g) => g >= 0));
   const shapeBox = [...gbox];
-  let shared = null;
   if (headGi >= 0) {
     const sb = [W, -1, W, -1, H, -1];
     for (let r = 0; r < H; r++) for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
       const i = at(x, y, r), o = owner[i];
-      if (o === headGi || (headClaim[i] && (hats.has(o) || (o === hairGi && !origHair[i])))) grow(sb, x, y, r);
+      if (o === headGi || (headClaim[i] && hats.has(o))) grow(sb, x, y, r);
     }
     if (sb[1] >= 0) shapeBox[headGi] = sb;
   }
-  if (hairGi >= 0 && hats.size && gbox[hairGi][1] >= 0) {
-    const hb = [...gbox[hairGi]];
-    for (let r = 0; r < H; r++) for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
-      const i = at(x, y, r);
-      if (origHair[i] && (hats.has(owner[i]) || hairUnderHat[i])) grow(hb, x, y, r);
-    }
-    shapeBox[hairGi] = hb;
-  }
-  if (headGi >= 0 && hairGi >= 0) {
-    const sb = shapeBox[headGi];
-    // EL PELO PEGADO A LA CABEZA (el rapado, el corto) se redondea con ella como UNA forma: con dos, el cráneo no se
-    // redondeaba donde lo toca el pelo y atrás, abajo, la cabeza quedaba cuadrada. Pegado es que no sale de lo que
-    // talló la cabeza ni por los lados, ni por atrás, ni por abajo (el afro, la melena y el pelo largo sí salen)
-    const hb = shapeBox[hairGi], cb = [W, -1, W, -1, H, -1];
-    for (let r = 0; r < H; r++) for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) if (headClaim[at(x, y, r)]) grow(cb, x, y, r);
-    if (sb[1] >= 0 && hb[1] >= 0 && hb[0] >= cb[0] && hb[1] <= cb[1] && hb[2] >= cb[2] && hb[3] <= cb[3] && hb[5] <= cb[5]) {
-      shapeBox[headGi] = shapeBox[hairGi] = [Math.min(sb[0], hb[0]), Math.max(sb[1], hb[1]), Math.min(sb[2], hb[2]),
-        Math.max(sb[3], hb[3]), Math.min(sb[4], hb[4]), Math.max(sb[5], hb[5])];
-      shared = new Set([headGi, hairGi]);
-    }
-  }
-  const headMesh = carveHead({ groups, gbox: shapeBox, keep: ears, shared, owner, bone, at, faceColor, P, W, H, floor, headBone: B.head });
-  if (headOnly) return headMesh;
-  // LOS ZAPATOS, con forma de zapato (`shoes.js`): salen de la rejilla gruesa como la cabeza
-  const shoeMeshes = carveShoes({ owner, bone, at, faceColor, P, W, H, floor, style: profile.shoes?.id,
-    feet: [{ foot: B.footR, shin: B.shinR }, { foot: B.footL, shin: B.shinL }] });
+  const headMesh = carveHead({ groups, gbox: shapeBox, keep: ears, owner, bone, at, faceColor, P, W, H, floor, headBone: B.head, cut: profile.weight ? 1 : 0 });
+  // LO QUE LLEVA EN LA CABEZA APRIETA EL PELO: bajo la copa de un sombrero queda pegado al cráneo; la vincha y los audífonos, sólo en su franja
+  const worn3 = groups.map((G, g) => (/^acc\.(cap|hat|santa|bandHat|headband)$/.test(G.id) && gbox[g][5] >= 0 ? [G.id === "headband" ? 0 : 1, floor - gbox[g][5] - 1, floor - gbox[g][4]] : null)).filter(Boolean);
+  const cover = (y) => worn3.some(([, low]) => y > low - 0.2) ? 1 : 0;
+  const hairOn = (joints, body) => {
+    if (headGi < 0 || !headMesh) return null;
+    const q = shapeBox[headGi], lo = P(q[1] + 1, q[2], q[5] + 1), hi = P(q[0], q[3] + 1, q[4]);
+    return sculptHair({ profile, skull: { c: lo.map((v, k) => (v + hi[k]) / 2), h: lo.map((v, k) => (hi[k] - v) / 2) }, chin: lo[1], crown: hi[1], cover, joints, B, body, exp: TUNING.voxel.round.shape.head.exp });
+  };
+  // el cráneo que el pelo tapa no se dibuja
+  const underHair = (hair) => { if (!hair) return headMesh; const I = headMesh.indices, P3 = headMesh.positions, keep = [], hid = new Uint8Array(P3.length / 3); for (let v = 0; v < hid.length; v++) hid[v] = hair.hides([P3[v * 3], P3[v * 3 + 1], P3[v * 3 + 2]]) ? 1 : 0; for (let i = 0; i < I.length; i += 3) if (!(hid[I[i]] && hid[I[i + 1]] && hid[I[i + 2]])) keep.push(I[i], I[i + 1], I[i + 2]); return compact({ ...headMesh, indices: keep }); };
+  if (headOnly) { const J = new Array(BONES.length).fill([0, 0, 0]), hair = hairOn(J, []); return hair ? merge(underHair(hair), hair) : headMesh; }
   const mid = (b, k) => (box[b][k] + box[b][k + 1] + 1) / 2;
   const top = (b) => box[b][4];
   const has = (b) => box[b][1] >= 0;
@@ -511,12 +498,41 @@ function carve(profile, headOnly) {
     }
   }
   if (joints[B.thighR]) joints[B.hips] = P(W / 2, gmid(hips, 2), floor - joints[B.thighR][1]);
-  for (let b = 0; b < BONES.length; b++) if (!joints[b]) joints[b] = joints[PARENT[b]] ? [...joints[PARENT[b]]] : [0, 0, 0];
-  const body = greedy(owner, bone, W, H, at, faceColor, P);
-  let mesh = headMesh ? merge(body, headMesh) : body;
-  for (const m of shoeMeshes) mesh = merge(mesh, m);
-  const tall = floor - box.reduce((m, b) => (b[1] >= 0 ? Math.min(m, b[4]) : m), H);
-  return { ...mesh, joints, tall, crown: crownRows(), bones: BONES, parent: PARENT };
+  for (let b = 0; b < 16; b++) if (!joints[b]) joints[b] = joints[PARENT[b] > 15 ? B.spine : PARENT[b]] ? [...joints[PARENT[b]]] : [0, 0, 0];
+  // ——— EL CUERPO (`body.js`): lo que era de cajas sale de la rejilla y se modela de una pieza; el bolso y la bufanda siguen en ella ———
+  const skinTones = toneKey(profile.skin), BODY = new Set(["hips", "neck", "legR", "legL", "torso", "skirt", "armR", "armL"]);
+  groups.forEach((G, g) => { if (BODY.has(G.id)) for (let i = 0; i < N; i++) if (owner[i] === g) bone[i] = -1; });
+  const shoeTop = (id) => { const f = frontBox(`${id}.shoe`); return f ? f[0] : H; };
+  const rowsOf = (part) => {
+    const id = part.replace("shoe", "leg"), m = masks[id], out = [], cut = id.startsWith("leg") ? shoeTop(id) : H; if (!m) return out;
+    for (let r = 0; r < H; r++) {
+      if (id !== part ? r < cut || r >= floor : r >= cut) continue;
+      const f = spanOf(m.F[r]), sd = spanOf(m.S[r]) || (out.length ? [out.at(-1).y0, out.at(-1).y1] : null); if (f && sd) out.push({ r, x0: f[0], x1: f[1], y0: sd[0], y1: sd[1] });
+    }
+    return out;
+  };
+  const clampRow = (g, r) => { const b = gbox[g]; return b[5] < 0 ? r : Math.max(b[4], Math.min(b[5], r)); };
+  // (de costado Tsuru pinta el brazo y la pierna de allá más oscuros: el izquierdo toma el color del derecho, y la piel es la de la cara)
+  const plain = (c) => { const hex = "#" + c.map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join(""); return skinTones.has(hex) ? rgb(profile.skin) : c; };
+  const ink = (id, x, y, r, dir, foot) => { const twin = (dir < 2 || dir === 4) && masks[id.replace(/L$/, "R")] && dir < 2 ? id.replace(/L$/, "R") : id, g = masks[twin].gi, top = shoeTop(id); let q = clampRow(g, r); if (!foot && id.startsWith("leg")) q = Math.min(q, top - 1); return plain(faceColor(g, x, y, q, dir)); };
+  const bareRow = new Map(), isSkin = (id, r) => { const k = id + r; if (!bareRow.has(k)) { const f = masks[id] && spanOf(masks[id].F[clampRow(masks[id].gi, r)]); const c = f && ink(id, Math.floor((f[0] + f[1]) / 2), 0, r, 2); bareRow.set(k, !!c && c.every((v, i) => Math.abs(v - rgb(profile.skin)[i]) < 0.003)); } return bareRow.get(k); };
+  const build = buildOf(profile), worn = greedy(owner, bone, W, H, at, faceColor, P), t0 = torso[4], t1 = torso[5] + 1;
+  // lo que cuelga delante del torso sale con la panza
+  for (let i = 0; i < worn.skin.length; i++) if (worn.skin[i] === B.chest && worn.positions[i * 3] > joints[B.spine][0] + 1) worn.positions[i * 3] += Math.max(0, belly((floor - worn.positions[i * 3 + 1] - t0) / (t1 - t0), build));
+  const sculpted = sculptBody({ profile, rowsOf, ink, isSkin, joints, B, P, W });
+  for (let b = 16; b < BONES.length; b++) if (!joints[b]) joints[b] = [...joints[PARENT[b]]];
+  const hair = hairOn(joints, [sculpted, worn]);
+  for (const m of [headMesh, hair]) faceBuild(m, profile, joints[B.head][1], floor - head[4], joints[B.head][0], m === hair ? 7 : 99);
+  let mesh = merge(sculpted, worn); if (headMesh) mesh = merge(mesh, underHair(hair)); if (hair) mesh = merge(mesh, hair);
+  const arms = headMesh && temples(profile, headMesh, V.front.parts.layers, floor, ears.size ? Math.max(...[...ears.keys()].map((i) => P(0, Math.floor(i / W) % W + 1, 0)[0])) : null); if (arms) mesh = merge(mesh, arms);
+  let tall = floor - box.reduce((m, b) => (b[1] >= 0 ? Math.min(m, b[4]) : m), H); if (hair) for (let i = 1; i < hair.positions.length; i += 3) tall = Math.max(tall, hair.positions[i]);
+  return { ...mesh, build, joints, tall, crown: crownRows(), bones: BONES, parent: PARENT };
+}
+
+/** Una malla sin los vértices que ninguna cara usa. */
+function compact(m) {
+  const at = new Map(), ids = [], indices = Uint32Array.from(m.indices, (i) => { let k = at.get(i); if (k === undefined) { at.set(i, k = ids.length); ids.push(i); } return k; }), pick = (A, n) => { if (!A) return A; const out = new A.constructor(ids.length * n); ids.forEach((i, k) => { for (let d = 0; d < n; d++) out[k * n + d] = A[i * n + d]; }); return out; };
+  return { ...m, positions: pick(m.positions, 3), normals: pick(m.normals, 3), colors: pick(m.colors, 3), skin: pick(m.skin, 1), skin2: pick(m.skin2, 1), blend: pick(m.blend, 1), groups: pick(m.groups, 1), indices };
 }
 
 /** [primera, última] columna pintada de una fila, o null. */
@@ -525,80 +541,6 @@ function spanOf(row) {
   let a = -1, b = -1;
   for (let c = 0; c < row.length; c++) if (row[c]) { if (a < 0) a = c; b = c; }
   return a < 0 ? null : [a, b];
-}
-
-/**
- * EL PELO ENVUELVE LA CABEZA (`voxel.hairWrap`). De costado Tsuru dibuja el pelo detrás de la oreja; de frente, el
- * flequillo sobre la frente y los mechones a los lados de la cara. Cruzadas tal cual, los mechones quedaban detrás
- * de la cara —un bloque de piel por delante del pelo— y la frente asomaba una columna de piel delante del
- * flequillo. Fila por fila, sólo hacia adelante: donde el frente cruza la cara con pelo (el flequillo, la coronilla)
- * el pelo llega hasta la frente; donde sólo lo tiene a los lados, sigue por los costados hasta `faceCells` de la
- * cara, que queda a la vista.
- */
-/**
- * EL PELO DE LA NUCA. De costado Tsuru corta el afro dos filas antes que la quijada, pero de espalda lo pinta hasta la
- * barbilla; tallado con el costado, el afro terminaba arriba y la quijada colgaba debajo, oscura con la barba. Las
- * filas que la espalda tiene de pelo y el costado no, se llenan detrás de la quijada: desde el borde de atrás del pelo
- * hasta dos celdas antes del cuello, así la quijada empieza una celda detrás de él, como la barbilla del dibujo. Donde
- * la espalda tampoco tiene pelo (la nuca del corto y del rapado) la piel se sigue viendo.
- */
-function napeHair(V, S, back) {
-  const skull = V.side.parts.layers.head;
-  const neckBack = (V.side.parts.layers.neck || []).map(spanOf).find(Boolean)?.[0] ?? -1;
-  if (!skull || !back || neckBack <= 1) return S;
-  let chin = -1, last = -1;
-  for (let r = skull.length - 1; r >= 0 && chin < 0; r--) if (spanOf(skull[r])) chin = r;
-  for (let r = Math.min(chin, S.length - 1); r >= 0 && last < 0; r--) if (spanOf(S[r])) last = r;
-  if (chin < 0 || last < 0 || last >= chin) return S;
-  const from = spanOf(S[last])[0], out = S.map((row) => Uint8Array.from(row));
-  for (let r = last + 1; r <= chin; r++) {
-    if (!spanOf(back[r])) continue;
-    for (let c = from; c <= neckBack - 2; c++) out[r][c] = 1;
-  }
-  return out;
-}
-
-function wrapHair(V, S) {
-  // lo que SE VE de frente (la etiqueta de cada celda), no la capa del pelo: ésa trae también la melena que Tsuru
-  // pinta detrás de la cabeza, y entonces el medio de la cara contaba como flequillo
-  const skull = V.side.parts.layers.head, skullF = V.front.parts.layers.head, seen = V.front.parts.tags;
-  if (!skull || !skullF || !seen) return S;
-  const hairAt = (r, c) => seen[r]?.[c] === "hair";
-  // el fondo entero de la cabeza: abajo, donde la quijada se angosta hacia la barbilla, el pelo no la acompaña (se
-  // metía entre la barbilla y el cuello como unas marquitas oscuras)
-  let full = 0;
-  for (const row of skull) { const sp = spanOf(row); if (sp) full = Math.max(full, sp[1] - sp[0] + 1); }
-  const neckBack = (V.side.parts.layers.neck || []).map(spanOf).find(Boolean)?.[0] ?? -1;
-  const H = S.length, kind = new Int8Array(H); // 0 nada, 1 flequillo, 2 a los lados (3 su hueco), 4 la quijada
-  for (let r = 0; r < H; r++) {
-    const hs = spanOf(skull[r]), hf = spanOf(skullF[r]);
-    if (!hs || !hf || !spanOf(S[r])) continue;
-    const mid = (hf[0] + hf[1]) / 2;
-    if (hairAt(r, Math.floor(mid)) || hairAt(r, Math.ceil(mid))) { kind[r] = 1; continue; }
-    // pelo a los lados de la cara: afuera de la cabeza, o encima de la oreja (la celda del borde)
-    const beside = hairAt(r, hf[0] - 1) || hairAt(r, hf[1] + 1) || hairAt(r, hf[0]) || hairAt(r, hf[1]);
-    if (beside && hs[1] - hs[0] + 1 >= full - 1) kind[r] = 2;
-    else if (beside && neckBack > 0) kind[r] = 4; // la quijada, donde se angosta
-  }
-  // los rizos tienen el borde ondulado: una o dos filas sin pelo junto a la cara entre filas que sí lo tienen no
-  // cortan el mechón (si no, el pelo bajaba en unas filas sí y en otras no, y la mejilla salía rayada)
-  for (let r = 1; r < H - 1; r++) {
-    if (kind[r]) continue;
-    const hs = spanOf(skull[r]);
-    if (!hs || hs[1] - hs[0] + 1 < full - 1) continue;
-    const up = kind[r - 1] === 2 || (r > 1 && kind[r - 2] === 2), dn = kind[r + 1] === 2 || (r + 2 < H && kind[r + 2] === 2);
-    if (up && dn) kind[r] = 3;
-  }
-  const out = S.map((row) => Uint8Array.from(row));
-  for (let r = 0; r < H; r++) {
-    if (!kind[r]) continue;
-    const hs = spanOf(skull[r]), hr = spanOf(out[r]) || spanOf(out[r - 1]) || spanOf(out[r + 1]);
-    if (!hs || !hr) continue;
-    // la quijada: por detrás, hasta donde empieza el cuello, sin pasarlo (si no, la barbilla asomaba atrás del cuello)
-    const to = kind[r] === 1 ? hs[1] : kind[r] === 4 ? neckBack - 1 : hs[1] - VOX.hairWrap.faceCells;
-    for (let c = hr[0]; c <= to; c++) out[r][c] = 1;
-  }
-  return out;
 }
 
 /**
@@ -646,6 +588,7 @@ function merge(a, b) {
   return {
     positions: cat(a.positions, b.positions, Float32Array), normals: cat(a.normals, b.normals, Float32Array),
     colors: cat(a.colors, b.colors, Float32Array), skin: cat(a.skin, b.skin, Uint8Array), indices: idx,
+    skin2: cat(a.skin2 || a.skin, b.skin2 || b.skin, Uint8Array), blend: cat(a.blend || new Uint8Array(a.skin.length), b.blend || new Uint8Array(b.skin.length), Uint8Array),
   };
 }
 

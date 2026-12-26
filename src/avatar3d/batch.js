@@ -7,16 +7,22 @@
 // Los huesos se guardan respecto de un origen cercano al ojo (`around`), porque a kilómetros del origen del mundo los números
 // de la tarjeta sólo distinguen milímetros.
 import { BatchedMesh, BufferAttribute, BufferGeometry, DataTexture, FloatType, Matrix4, MeshDepthMaterial, NearestFilter, RGBAFormat, Vector3 } from "three";
+import { bonesOf } from "./mesh.js";
 import { BONES } from "./voxel.js";
 
 const NB = BONES.length, WIDE = NB * 3, PAGE_VERTS = 1 << 17, PAGE_PEOPLE = 256, STEP_M = 64;
 const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
-const HEAD = `attribute float aBone; uniform highp sampler2D uBones;
-mat4 boneOf(int who) {
-  int b = int(aBone + 0.5) * 3;
+const HEAD = `attribute vec4 aBone; uniform highp sampler2D uBones;
+mat4 boneRow(int who, float bone) {
+  int b = int(bone + 0.5) * 3;
   vec4 x = texelFetch(uBones, ivec2(b, who), 0), y = texelFetch(uBones, ivec2(b + 1, who), 0), z = texelFetch(uBones, ivec2(b + 2, who), 0);
   return mat4(x.x, y.x, z.x, 0.0, x.y, y.y, z.y, 0.0, x.z, y.z, z.z, 0.0, x.w, y.w, z.w, 1.0);
+}
+// la piel que se dobla: cada punto va entre dos huesos (\`body.js\`)
+mat4 boneOf(int who) {
+  mat4 m = boneRow(who, aBone.x);
+  return aBone.z < 0.5 ? m : m * (1.0 - aBone.z / 255.0) + boneRow(who, aBone.y) * (aBone.z / 255.0);
 }`;
 // el renglón de cada quien viaja en la primera casilla de su matriz; la matriz de verdad son sus huesos
 const WHO = `#ifdef USE_BATCHING
@@ -39,14 +45,14 @@ function boned(material, bones, tag) {
 }
 
 /** La geometría de un cuerpo para una página: normales y colores apretados, y su hueso. */
-function pack({ positions, normals, colors, skin, indices }) {
+function pack({ positions, normals, colors, skin, skin2, blend, indices }) {
   const n = skin.length, g = new BufferGeometry(), N = new Int8Array(n * 4), C = new Uint16Array(n * 4);
   for (let v = 0; v < n; v++) for (let k = 0; k < 3; k++) { N[v * 4 + k] = Math.round(normals[v * 3 + k] * 127); C[v * 4 + k] = Math.round(toLinear(colors[v * 3 + k]) * 65535); }
   for (let v = 0; v < n; v++) C[v * 4 + 3] = 65535;
   g.setAttribute("position", new BufferAttribute(positions, 3));
   g.setAttribute("normal", new BufferAttribute(N, 4, true));
   g.setAttribute("color", new BufferAttribute(C, 4, true));
-  g.setAttribute("aBone", new BufferAttribute(skin, 1));
+  g.setAttribute("aBone", new BufferAttribute(bonesOf({ skin, skin2, blend }), 4));
   g.setIndex(new BufferAttribute(indices, 1));
   return g;
 }

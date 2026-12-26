@@ -56,7 +56,8 @@
     "shoes": [
       { "id": "sneakers", "label": "Tenis", "color": "#f4f1ea", "tint": true },
       { "id": "boots", "label": "Botas", "color": "#5a3a24", "tint": true },
-      { "id": "sandals", "label": "Sandalias", "color": "#8a5a33", "tint": true },
+      { "id": "sandals", "label": "Sandalias de tiras", "color": "#8a5a33", "tint": true },
+      { "id": "flipflops", "label": "Sandalias de dedo", "color": "#2f5f8f", "tint": true },
       { "id": "flats", "label": "Zapatos", "color": "#2b2f36", "tint": true }
     ],
     "bag": [
@@ -66,8 +67,8 @@
       { "id": "handbag", "label": "Cartera", "color": "#9b3a4a", "tint": true }
     ],
     "accessory": [
-      { "id": "glasses", "label": "Anteojos", "group": "eyes", "color": "#2b2f36", "tint": false },
-      { "id": "sunglasses", "label": "Lentes de sol", "group": "eyes", "color": "#1d2024", "tint": false },
+      { "id": "glasses", "label": "Anteojos para ver", "group": "eyes", "color": "#2b2f36", "tint": true },
+      { "id": "sunglasses", "label": "Anteojos de sol", "group": "eyes", "color": "#1d2024", "tint": true },
       { "id": "earrings", "label": "Aretes", "group": "ears", "color": "#e2b33c", "tint": false },
       { "id": "necklace", "label": "Collar", "group": "neck", "color": "#e2b33c", "tint": false },
       { "id": "scarf", "label": "Bufanda", "group": "neck", "color": "#c0442e", "tint": true },

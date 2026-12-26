@@ -1,9 +1,9 @@
 {
   "lod": {
     "_note": "LA GENTE DE LEJOS (`lod.js`, `layer.js`): hasta `farM[0]` metros del ojo cada quien va entero; después, con los vértices juntados en cubos de `cells[i]` celdas (una persona mide unas cuarenta). `every`: de a cuántos cuadros da el paso en cada nivel. `holdK`: cuánto más lejos hay que irse para bajar de detalle, y así nadie parpadea en el borde.",
-    "cells": [1.6, 3.2],
-    "farM": [24, 60],
-    "every": [1, 2, 3],
+    "cells": [0.95, 1.6, 3.2],
+    "farM": [11, 24, 60],
+    "every": [1, 1, 2, 3],
     "holdK": 1.15
   },
   "voxel": {
@@ -50,14 +50,7 @@
         "acc.cap",
         "acc.hat"
       ],
-      "hair": [
-        "acc.headband",
-        "acc.cap",
-        "acc.hat",
-        "acc.glasses",
-        "acc.sunglasses"
-      ],
-      "neck": [
+"neck": [
         "hair",
         "acc.scarf",
         "acc.necklace"
@@ -98,37 +91,24 @@
       }
     },
     "sideSkip": {
-      "_note": "LO QUE EL COSTADO NO REPITE. La vista de lado de Tsuru dibuja el ojo, la boca y el rubor en el perfil; tallado, eso quedaba pintado en la cara lateral ADEMÁS de la de frente, y a tres cuartos la persona tenía la cara dos veces. `always`: lo que nunca pinta un costado (los rasgos, que son la parte `face`); `nearFront`: lo que no lo pinta a menos de `frontBandCells` celdas del frente de la cabeza (los lentes: su patilla sí va al costado, el vidrio no).",
+      "_note": "LO QUE EL COSTADO NO REPITE. La vista de lado de Tsuru dibuja el ojo, la boca y el rubor en el perfil; tallado, eso quedaba pintado en la cara lateral ADEMÁS de la de frente, y a tres cuartos la persona tenía la cara dos veces. `always`: lo que nunca pinta un costado (los rasgos, que son la parte `face`); `nearFront`: lo que no lo pinta a menos de `frontBandCells` celdas del frente de la cabeza . Los anteojos tampoco se pintan de lado: sus patillas son piezas (`eyewear`).",
       "always": [
-        "face"
-      ],
-      "nearFront": [
+        "face",
         "acc.glasses",
         "acc.sunglasses"
       ],
+      "nearFront": [],
       "frontBandCells": 4
+    },
+    "eyewear": {
+      "_note": "LAS PATILLAS DE LOS ANTEOJOS (`voxel.js → temples`), piezas de verdad: salen de la orilla del lente, dan la vuelta a la cara y van pegadas a la cabeza hasta la oreja, por DEBAJO del pelo. `row`: a cuánto del borde de arriba del lente va cada una; `lens`: la columna de afuera del lente, desde el centro; en celdas.",
+      "row": { "acc.glasses": 1.5, "acc.sunglasses": 0.5 }, "lens": 5, "high": 0.55, "thick": 0.28, "backCells": 7.5
     },
     "nose": {
       "_note": "LA NARIZ: de lado es una celda que sobresale del perfil, y tallada con el ancho del frente salía un reborde de oreja a oreja. Se talla con un ancho autorado, centrada.",
       "halfCells": 1
     },
-    "shoes": {
-      "_note": "LOS ZAPATOS CON FORMA (`shoes.js`). Cruzados tal cual, los dos renglones de zapato de Tsuru eran una losa de tapa plana alrededor del pantalón y la pierna parecía hundida. Cada pie se vuelve a tallar a `scale` veces la resolución: el talón asoma `heelCells` detrás de la pierna hasta `heelTopCells` de alto; la puntera baja `toeDropCells` hacia la punta y se redondea en planta (`toeRound`); lo que sobresale de la pierna se escalona `bevelCells`, y un zapato cerrado (`closed`) lleva un cuello de `collarCells` alrededor del tobillo. El color es el de cada celda gruesa: el pixel art no cambia.",
-      "scale": 2,
-      "closed": [
-        "sneakers"
-      ],
-      "heelCells": 0.5,
-      "heelTopCells": 1.5,
-      "toeDropCells": 0.75,
-      "toeRound": true,
-      "bevelCells": 0.5,
-      "collarCells": 0.5
-    },
-    "hairWrap": {
-      "_note": "EL PELO ENVUELVE LA CABEZA (`voxel.js → wrapHair`). De costado Tsuru dibuja el pelo detrás de la oreja y de frente el flequillo y los mechones a los lados de la cara; cruzadas tal cual, la cara quedaba como un bloque de piel por delante del pelo y la frente asomaba delante del flequillo. Donde el frente cruza la cara con pelo, el pelo llega hasta la frente; donde sólo lo tiene a los lados (o encima de la oreja), cae por los costados hasta `faceCells` celdas de la cara y tapa la oreja: así el flequillo queda sólo al frente y no como una banda alrededor de la cabeza con la mejilla descubierta debajo.",
-      "faceCells": 2
-    },
+
     "ears": {
       "_note": "LAS OREJAS (`voxel.js`). Tsuru pinta la oreja de frente como una celda de piel en sombra a cada lado, a la altura de los ojos; en 3D el redondeo de la cabeza se la comía y el pelo que envuelve la tapaba, y de frente la persona no tenía orejas. Se tallan donde Tsuru las pinta, de `depthCells` de fondo (donde las pinta de costado, o justo delante del pelo si el pelo la tapa), sin redondear y de su mismo tono.",
       "depthCells": 2
@@ -137,12 +117,70 @@
     "headBackBaldCells": 0,
     "_headBackBaldCellsNote": "LA CABEZA CALVA NO SE CORRE (`voxel.js → headBackOf`): sin pelo que tape la nuca, el cráneo corrido detrás del cuello lo tapaba desde atrás y desde abajo y la cabeza parecía flotar. Calva, el cuello queda bajo el cráneo.",
     "_headBackCellsNote": "LA CABEZA SOBRE EL CUELLO (`voxel.js → alignHead`). De costado Tsuru dibuja la cara del chibi hacia adelante y el cuello quedaba bajo la parte de atrás de la barbilla: en 3D la cabeza se veía corrida. En la vista de costado que se talla, las filas de la cabeza se corren estas celdas hacia atrás, enteras (con su volumen); el pelo que cae por la espalda se queda pegado a ella y se alarga hacia atrás lo mismo, para seguir la línea del pelo de la cabeza. El busto talla la misma cabeza y `busts.js` la devuelve estas celdas adelante, porque lo asienta su bronce.",
+    "hair": {
+      "_note": "EL PELO, DE MECHONES (`hair.js`). Largos en celdas; las alturas (`ends`, `pivotAt`, `from`, `to`) en cabezas desde la coronilla: 0 arriba, 1 la barbilla, 1.7 media espalda. `overlap`: cuánto se montan los mechones; `groove`: el surco entre ellos; `layer`: uno sí y uno no, más afuera; `gather`: cuánto se recoge hacia el cuerpo al caer; `restCells`: a cuánto descansa de la ropa; `pivotAt`: desde dónde se mece y `backFrom` desde qué grados es de atrás. Cada peinado: `locks` mechones, `ends` hasta dónde llega según el rumbo [grados desde el frente, altura], `volume`, `crown` (volumen en la coronilla), `sweepDeg` el flequillo de lado, `ragged` puntas disparejas, `point` lo puntudo de cada una, `loose` si cuelga, `wave`/`waveK` ondas, `curl`/`curlK` rizos, `fade` cuánta piel se ve.",
+      "sub": 3,
+      "overlap": 1.22,
+      "groove": 0.42,
+      "layer": 0.22,
+      "tiltDeg": 12,
+      "stepCells": 1.5,
+      "gather": 0.28,
+      "restCells": 0.35,
+      "pivotAt": 0.62,
+      "backFrom": 118,
+      "shade": -0.34,
+      "toneK": 0.16,
+      "grooveShade": -0.14, "underK": 0.55, "underUp": 0.05, "hideUp": 0.13,
+      "shine": {
+        "from": 4.2,
+        "to": 6.6,
+        "k": 0.11
+      },
+      "tie": "#c0442e",
+      "styles": {
+        "short": {"locks": 18, "volume": 0.95, "off": true, "sweepDeg": 14, "ragged": 0.05, "ends": [[0, 0.32], [30, 0.3], [48, 0.36], [62, 0.5], [82, 0.56], [100, 0.5], [125, 0.78], [180, 0.88]]},
+        "buzz": {"locks": 16, "volume": 0.62, "crown": 0.6, "least": 0.4, "groove": 0, "point": 0, "fade": 0.45, "ends": [[0, 0.27], [45, 0.27], [60, 0.46], [90, 0.5], [125, 0.75], [180, 0.86]]},
+        "curly": {"locks": 20, "volume": 2, "crown": 1.7, "curl": 1.1, "curlK": 1.15, "stepCells": 1.05, "ragged": 0.06, "ends": [[0, 0.32], [45, 0.32], [65, 0.68], [100, 0.76], [140, 0.92], [180, 0.98]]},
+        "afro": {"locks": 26, "volume": 2.85, "crown": 3, "curl": 1, "curlK": 1.1, "stepCells": 1.1, "groove": 0.16, "ends": [[0, 0.32], [45, 0.34], [70, 0.72], [110, 0.84], [180, 0.95]]},
+        "bun": {"locks": 18, "volume": 0.7, "point": 0.1, "ends": [[0, 0.29], [45, 0.29], [65, 0.42], [90, 0.5], [125, 0.8], [180, 0.94]], "bun": {"x": -2.4, "y": 1.6, "r": 3}},
+        "bob": {"locks": 20, "off": true, "loose": true, "volume": 1.35, "sweepDeg": 10, "taper": 0.25, "ragged": 0.04, "ends": [[0, 0.36], [38, 0.34], [52, 0.92], [90, 1.02], [180, 1.04]]},
+        "long": {"locks": 22, "off": true, "loose": true, "volume": 1.2, "sweepDeg": 12, "ragged": 0.08, "ends": [[0, 0.34], [38, 0.33], [52, 1.12], [80, 1.2], [105, 1.42], [130, 1.68], [180, 1.74]]},
+        "wavy": {"locks": 22, "off": true, "loose": true, "volume": 1.6, "wave": 0.75, "waveK": 1.05, "stepCells": 1.2, "ragged": 0.1, "ends": [[0, 0.34], [38, 0.33], [52, 1.14], [80, 1.24], [105, 1.46], [130, 1.7], [180, 1.76]]},
+        "braids": {"locks": 20, "off": true, "loose": true, "volume": 0.9, "ragged": 0.03, "ends": [[0, 0.32], [38, 0.32], [55, 0.62], [80, 0.8], [110, 0.92], [180, 0.98]], "braids": {"from": 0.72, "to": 1.72, "a0": 86, "a1": 38, "r": 1.75, "plait": 0.34}}
+      }
+    },
+    "body": {
+      "_note": "EL CUERPO DE UNA PIEZA (`body.js`): tubos que siguen la silueta de Tsuru, redondeados y con anatomía. Las curvas son [[dónde, cuánto], …] de arriba abajo; en brazos y piernas 0 es el hombro o la cadera, 1 el codo o la rodilla y 2 la muñeca o el tobillo, y hay una para la piel y otra para la ropa. `belly.cells`: cuánto sale la panza de la persona más robusta. `bandCells`: a cuánto de la articulación se reparte la piel entre los dos huesos. `hand`: palma y dedos en celdas, multiplicados por `k`.",
+      "domeRings": 2, "bandCells": 1.7, "chestAt": 0.5,
+      "torso": { "exp": 2.7, "capCells": 0.9, "width": [[0, 0.82], [0.1, 0.98], [0.3, 1.0], [0.62, 0.92], [1, 0.95]], "depth": [[0, 0.72], [0.14, 0.92], [0.35, 0.96], [0.65, 0.88], [1, 0.92]], "chest": 0.35, "lumbar": 0.45, "fatK": 0.12 },
+      "belly": { "cells": 3.4, "at": 0.7, "spread": 0.55, "thin": 0.3 },
+      "neck": { "k": 0.86 },
+      "hips": { "exp": 2.6, "width": [[0, 0.94], [0.5, 1.02], [1, 1.02]], "depth": 0.92, "glute": 0.55, "crotch": 0.9 },
+      "leg": { "exp": 2.3, "minHalf": 1.2, "calf": 0.35, "cloth": [[0, 1.12], [0.5, 1.06], [1, 0.97], [1.5, 0.98], [2, 0.96]], "skin": [[0, 1.04], [0.6, 0.96], [1, 0.8], [1.35, 0.88], [1.75, 0.76], [2, 0.84]] },
+      "arm": { "half": 1.2, "shoulderDrop": 1.1, "tuckCells": 0.45, "fatK": 0.36, "thinK": 0.22, "cloth": [[0, 1.2], [0.5, 1.1], [1, 1.04], [2, 1.0]], "skin": [[0, 1.06], [0.45, 0.98], [1, 0.82], [1.35, 0.88], [2, 0.64]] },
+      "skirt": { "exp": 2.3, "follow": 0.3, "lap": 0.92 },
+      "hand": { "k": 1.12, "turnDeg": 32, "palm": [[0.25, 0.78, 0.5], [0.9, 1.0, 0.5], [1.55, 1.0, 0.42]], "fingers": [[0.74, 1.3, 0.25], [0.25, 1.45, 0.26], [-0.25, 1.35, 0.25], [-0.72, 1.05, 0.22]], "thumb": { "from": [0.62, 0.45, -0.12], "dir": [0.66, 0.72, -0.22], "len": 1.15, "r": 0.3 } },
+      "shoe": {
+        "_note": "EL PIE, del talón (0) a la punta (1), en medios anchos del zapato dibujado: `outer` el borde de afuera y `inner` el de adentro, que se mete en el arco y sale en el dedo gordo; por eso el izquierdo no es igual al derecho. `top`: el alto (talón, empeine, puntera). `collar`: cuánto sube el empeine alrededor del tobillo, y `hugK` cuánto se cierra el talón contra él: así no queda hueco entre la pierna y el zapato. `bareWideK`: el pie descubierto es más angosto que un zapato. `thong`: la sandalia de dedo, su tira en V: cuánto se aparta el dedo gordo (`gap`), de dónde sale (`postQ`), a dónde llega a los lados (`sideQ`), su ancho y cuánto asoma sobre el pie. `arch`: cuánto se levanta la suela por dentro; `spring`: cuánto se levanta la punta. `heel` y `ahead`: celdas que el pie sale por detrás del pantalón y por delante de su dibujo.",
+        "heel": -0.12, "ahead": 1.1, "ballAt": 0.66, "cuts": [0, 0.05, 0.15, 0.4, 0.62, 0.8, 0.93, 1], "more": { "sneakers": [0.67, 0.72, 0.77], "sandals": [0.23, 0.55, 0.7], "flipflops": [0.23, 0.5, 0.7], "flats": [] }, "arch": 0.45, "collar": 1.15, "bareWideK": 0.9, "thong": { "gap": 0.13, "postQ": 0.83, "sideQ": 0.47, "wideQ": 0.045, "liftCells": 0.1 }, "hugK": 0.3, "spring": 0.4,
+        "outer": [[0, 0.42], [0.06, 0.62], [0.2, 0.76], [0.45, 0.8], [0.66, 1.0], [0.82, 0.88], [0.93, 0.6], [1, 0.26]],
+        "inner": [[0, 0.42], [0.06, 0.62], [0.2, 0.72], [0.42, 0.56], [0.66, 0.98], [0.82, 1.0], [0.94, 0.84], [1, 0.5]],
+        "top": [[0, 0.95], [0.12, 1.14], [0.35, 1.2], [0.6, 0.92], [0.85, 0.72], [1, 0.42]],
+        "_colors": "En fracciones del largo: por dónde van las cintas del tenis, la abertura del zapato bajo y las tiras de la sandalia. `bare`: el alto del pie en sandalia; `toes`: los cinco dedos, del gordo al chiquito, [medio ancho, dónde].",
+        "laces": [[0.61, 0.68], [0.71, 0.78]], "opening": [0.14, 0.63], "straps": [[0.14, 0.24], [0.54, 0.71]],
+        "bare": [[0, 0.8], [0.12, 1.05], [0.35, 1.12], [0.6, 0.78], [0.78, 0.45], [1, 0.25]],
+        "toes": [[0.27, 0.88], [0.2, 0.93], [0.19, 0.9], [0.18, 0.85], [0.16, 0.79]]
+      },
+      "face": { "upToK": 0.6, "belowCells": 2, "at": 0.32, "spread": 0.95, "fat": 0.16, "thin": 0.1, "fatFront": 0.05, "thinFront": 0.04 }
+    },
     "round": {
+      "overCells": 0.008,
+      "faceCells": 3,
       "_note": "LA CABEZA REDONDA. Tallada a la resolución del pixel art, una cabeza de chibi es un cubo de catorce celdas con escalones de cinco centímetros: se lee pixelada y cuadrada. Lo que va en el hueso de la cabeza (`fine`) se vuelve a tallar a `scale` veces la resolución —el color sigue siendo el de su celda, así el pixel art no cambia—, se recorta con una superelipsoide de su propio tamaño (`shape`: `exp` 2 es una esfera; más alto, más caja de esquinas redondas) y la luz se calcula con las normales de esa forma (`smooth.k`: 0 son las caras planas, 1 la forma entera), que es lo que la hace verse redonda y no escalonada. Los sombreros no se recortan: el ala ya es redonda en planta y una forma de la caja entera se la comería.",
       "scale": 2,
       "fine": [
         "head",
-        "hair",
         "acc.cap",
         "acc.hat",
         "acc.santa",
@@ -156,20 +194,15 @@
           "slack": 1.05
         },
         "head": {
-          "exp": 2.6,
+          "exp": 2.3,
           "slack": 1.0
-        },
-        "hair": {
-          "exp": 3.0,
-          "slack": 1.03
         }
       },
       "smooth": {
         "groups": [
-          "head",
-          "hair"
+          "head"
         ],
-        "k": 0.8
+        "k": 0.9
       }
     }
   },
@@ -178,6 +211,10 @@
     "stepK": 0.07
   },
   "gait": {
+    "hair": {
+      "_note": "CÓMO SE MECE EL PELO QUE CUELGA (`gait.js → swayHair`), en grados: `dragDeg` cuánto se queda atrás por cada m/s, `bounceDeg` cuánto salta con cada paso, `sideDeg` cuánto va de lado a lado, `idleDeg` la brisa de quien está quieto, `lag` lo que se atrasa (vueltas de fase) y `tipK` cuánto más se mueve la punta. RESORTE (`pushHair`): lo que lo empujan los giros, los arranques y los saltos de su dueña (`turnK`, `pushK`, `fallK`), con su rigidez y su freno. `maxDeg`: hasta dónde se levanta; `inDeg`: cuánto puede entrar hacia el cuerpo.",
+      "dragDeg": 3.6, "bounceDeg": 3.2, "sideDeg": 3.4, "idleDeg": 1.1, "lag": 0.09, "tipK": 1.25, "turnK": 0.05, "pushK": 0.045, "fallK": 0.07, "stiff": 70, "damp": 7, "maxDeg": 62, "inDeg": 1.5
+    },
     "_note": "EL PASO (`gait.js`): la fase avanza con la DISTANCIA que de verdad se recorrió —contra una pared no se camina en el lugar— y cada pie sigue un objetivo FIJO en el suelo mientras apoya; la cadera y la rodilla salen de un IK de dos huesos, así que los pies no resbalan. Tres pasos que se mezclan por velocidad: `stride` es el largo de UN paso en alturas de cadera (de la velocidad de abajo a la de arriba de su tramo), `duty` la parte del ciclo con el pie en el suelo (bajo 0,5 hay vuelo: los dos pies en el aire), `liftK` cuánto sube el pie en el aire (en largos de pierna), `bobK` cuánto sube y baja la cadera.",
     "standMS": 0.25,
     "_standMSNote": "por debajo de esto la persona está quieta: las piernas vuelven a juntarse y respira",
@@ -189,11 +226,15 @@
       ],
       "duty": 0.58,
       "liftK": 0.08,
-      "bobK": 0.025,
-      "leanDeg": 0,
-      "armSwingDeg": 22,
-      "elbowDeg": 14,
-      "twistDeg": 6
+      "bobK": 0.03,
+      "leanDeg": 1.5,
+      "armSwingDeg": 26,
+      "elbowDeg": 18,
+      "twistDeg": 7,
+      "toeDeg": 30,
+      "heelDeg": 13,
+      "swayCells": 0.42,
+      "dropDeg": 4
     },
     "jog": {
       "upToMS": 3.2,
@@ -207,7 +248,7 @@
       "leanDeg": 6,
       "armSwingDeg": 34,
       "elbowDeg": 72,
-      "twistDeg": 8,
+      "twistDeg": 8, "toeDeg": 40, "heelDeg": 6, "swayCells": 0.2, "dropDeg": 3,
       "swingReachK": 1.45,
       "liftEarly": 0.6
     },
@@ -224,6 +265,7 @@
       "armSwingDeg": 44,
       "elbowDeg": 88,
       "twistDeg": 10,
+      "grip": 0.8, "toeDeg": 46, "heelDeg": 0, "swayCells": 0.12, "dropDeg": 3,
       "swingReachK": 1.7,
       "liftEarly": 0.55
     },
@@ -231,7 +273,9 @@
     "idle": {
       "breathHz": 0.28,
       "breathDeg": 1.4,
-      "armOutDeg": 5
+      "armOutDeg": 5,
+      "shiftCells": 0.35,
+      "grip": 0.22
     },
     "seat": {
       "hipDeg": 86,

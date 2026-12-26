@@ -8,7 +8,8 @@
 // Una pose es { rot: Float32Array(48) (Euler XYZ por hueso), root: [x, y, z] (el corrimiento de la cadera),
 // scale?: Float32Array(48) (la escala local por hueso; sin ella, 1) }, en celdas del modelo tallado.
 // Puro: sin DOM.
-import { BONES, PARENT } from "./voxel.js";
+import TUNING from "./tuning.json";
+import { BONES, BONE_ORDER, PARENT } from "./voxel.js";
 
 const B = Object.fromEntries(BONES.map((b, i) => [b, i]));
 
@@ -60,8 +61,8 @@ export function rotBetween(a, b) {
  */
 export function boneMatrices(joints, pose) {
   const n = BONES.length, M = new Array(n), R = new Array(n), T = new Array(n), S = pose.scale;
-  for (let b = 0; b < n; b++) {
-    const p = PARENT[b], Rl = rotXYZ(pose.rot[b * 3], pose.rot[b * 3 + 1], pose.rot[b * 3 + 2]), J = joints[b];
+  for (const b of BONE_ORDER) {
+    const p = PARENT[b], Rl = rotXYZ(pose.rot[b * 3] || 0, pose.rot[b * 3 + 1] || 0, pose.rot[b * 3 + 2] || 0), J = joints[b];
     const Ml = S ? mul3(Rl, [S[b * 3], 0, 0, 0, S[b * 3 + 1], 0, 0, 0, S[b * 3 + 2]]) : Rl;
     if (p < 0) {
       M[b] = Ml; R[b] = Rl;
@@ -73,6 +74,20 @@ export function boneMatrices(joints, pose) {
     T[b] = [T[p][0] + o[0], T[p][1] + o[1], T[p][2] + o[2]];
   }
   return { M, R, T };
+}
+
+/**
+ * LA MANO: `k` de 0 (abierta) a 1 (cerrada, agarrando). `point` deja el índice estirado, para señalar. Los dedos se cierran hacia la palma,
+ * que cuelga girada (`voxel.body.hand.turnDeg`).
+ */
+const TURN = TUNING.voxel.body.hand.turnDeg * Math.PI / 180;
+export function curlHand(rot, s, k, point = false) {
+  const g = s === "R" ? 1 : -1, axis = [g * Math.cos(TURN), 0, -Math.sin(TURN)];
+  const put = (bone, a) => {
+    const c = Math.cos(a), n = Math.sin(a), v = 1 - c, [x, y, z] = axis;
+    rot.set(eulerXYZ([x * x * v + c, x * y * v - z * n, x * z * v + y * n, y * x * v + z * n, y * y * v + c, y * z * v - x * n, z * x * v - y * n, z * y * v + x * n, z * z * v + c]), B[bone + s] * 3);
+  };
+  put("fingers", k * 1.45); put("fingersTip", k * 1.5); put("index", point ? 0.05 : k * 1.35); put("indexTip", point ? 0 : k * 1.45); put("thumb", k * 0.75);
 }
 
 const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
@@ -110,11 +125,18 @@ export function reachArms(pose, joints, targets, maxStretch = 6) {
       const E = [S[0] + u1[0] * L1, S[1] + u1[1] * L1, S[2] + u1[2] * L1];
       u2 = norm(sub([S[0] + dir[0] * Dc, S[1] + dir[1] * Dc, S[2] + dir[2] * Dc], E));
     } else stretch = Math.min(maxStretch, D / (L1 + L2));
-    const Wu = rotBetween(r1, u1), Wl = rotBetween(r2, u2);
-    const lu = eulerXYZ(mul3(tr3(R[ip]), Wu)), ll = eulerXYZ(mul3(tr3(Wu), Wl));
+    // estirado, el estirón va por el eje grande del brazo en reposo, que no es exactamente el del hueso: el antebrazo se alinea con el
+    // brazo ANTES de estirar, y los dos se giran ya estirados. Así la muñeca cae justo en el punto
+    let rest = r1, k = 1;
+    if (stretch > 1) {
+      const axis = axisScale(r1, 0).indexOf(0), off = 1 - r1[axis] ** 2;
+      k = Math.sqrt(Math.max(1, stretch * stretch - off)) / Math.abs(r1[axis]); rest = norm(r1.map((v, i) => (i === axis ? v * k : v)));
+    }
+    const Wu = rotBetween(rest, u1), lower = stretch > 1 ? rotBetween(r2, r1) : mul3(tr3(Wu), rotBetween(r2, u2));
+    const lu = eulerXYZ(mul3(tr3(R[ip]), Wu)), ll = eulerXYZ(lower);
+    curlHand(pose.rot, s, targets.grip ?? 0.85);
     pose.rot.set(lu, iu * 3); pose.rot.set(ll, il * 3); pose.rot.set([0, 0, 0], ih * 3);
     // estirado a lo largo del brazo (su eje en reposo es el de su hueso); la mano vuelve a su tamaño
-    const k = stretch;
     pose.scale.set(axisScale(r1, k), iu * 3);
     pose.scale.set([1, 1, 1], il * 3);
     pose.scale.set(axisScale(r1, 1 / k), ih * 3);
@@ -134,7 +156,7 @@ function axisScale(r, k) {
  * canilla (en el pedal): el estirón de ella le cae de sesgo, y se le devuelve por eje según su ángulo.
  */
 export function legScale(pose) {
-  const { thigh: kT, shin: kS } = pose.legs, scale = new Float32Array(48).fill(1);
+  const { thigh: kT, shin: kS } = pose.legs, scale = new Float32Array(BONES.length * 3).fill(1);
   for (const t of [10, 13]) {
     const own = pose.legs.sides?.[t]; // la pierna estirada con la rodilla a cualquier ángulo (`gait.js → stretchedLeg`)
     if (own) {

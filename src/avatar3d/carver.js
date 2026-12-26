@@ -11,7 +11,7 @@ export function serveCarver(self = globalThis) {
     const { key, profile } = data;
     try {
       const carved = carveAvatar(profile);
-      self.postMessage({ key, carved }, [carved, ...farBodies(carved)].flatMap((m) => [m.positions.buffer, m.normals.buffer, m.colors.buffer, m.skin.buffer, m.indices.buffer]));
+      self.postMessage({ key, carved }, [carved, ...farBodies(carved)].flatMap((m) => [m.positions.buffer, m.normals.buffer, m.colors.buffer, m.skin.buffer, m.skin2.buffer, m.blend.buffer, m.indices.buffer]));
     } catch (error) {
       self.postMessage({ key, error: String(error?.stack || error) });
     }

@@ -110,6 +110,7 @@ function crownSeat(carved) {
 }
 
 const robes = new WeakMap();
+const trunk = new Set([B.spine, B.chest, B.clavicleR, B.clavicleL]);
 const armBones = new Set([B.upperArmR, B.lowerArmR, B.upperArmL, B.lowerArmL]);
 
 /** La túnica, las mangas y el manto comparten la superficie del vestido tallado. */
@@ -123,7 +124,7 @@ export function robedBody(carved, look) {
   for (let i = 0; i < carved.skin.length; i++) {
     const bone = carved.skin[i], p = i * 3;
     if (armBones.has(bone)) colors.set(sleeve, p);
-    if (bone === B.hips || bone === B.spine) {
+    if (bone === B.hips || trunk.has(bone)) {
       const x = positions[p], y = positions[p + 1];
       const skirt = Math.max(0, 1 - y / waist);
       const fit = K.robe.fit + (K.robe.hemFit - K.robe.fit) * skirt;
