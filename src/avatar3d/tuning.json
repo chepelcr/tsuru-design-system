@@ -104,7 +104,7 @@
         "over": 1.4,
         "earTuck": 0.15,
         "topTuck": 0.4,
-        "maxOut": 1.4,
+        "maxOut": 3,
         "cup": {"r": 2.6, "pad": 0.75, "deep": 1.6},
         "band": {"half": 0.95, "thick": 0.38, "out": 0.3, "smooth": 1}
       }
