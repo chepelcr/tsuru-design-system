@@ -11,6 +11,7 @@ import TUNING from "./tuning.json";
 import { BONES } from "./voxel.js";
 import { lanternMeshes, LANTERN_HEIGHT_CELLS } from "./lantern3d.js";
 import { sculptCape, sculptVeil } from "./gear.js";
+import { pixelate } from "./pixel.js";
 import { GIFT_LEVELS, SEAL_Y, SEAL_R } from "./gifts.js";
 
 const K = TUNING.costumes;
@@ -79,6 +80,19 @@ function crownSeat(carved) {
   };
 }
 
+const CLOTH = { sizeOf: () => 2, shell: true }; // las telas, en los mismos cuadritos finos que lo demás que se lleva puesto
+
+/** EL PELO BAJO EL VELO: lo que se sale de la tela, menos lo que se ve por delante, se recoge adentro. */
+function tuckHair(carved, V) {
+  const P = carved.positions.slice(), [cx, base, cz] = carved.joints[B.head], cy = base + K.headCells / 2, most = V.radiusCells * V.tuckK;
+  for (let i = 0; i < carved.skin.length; i++) {
+    const name = BONES[carved.skin[i]], o = i * 3, x = P[o] - cx, y = Math.max(0, P[o + 1] - cy), z = P[o + 2] - cz; if (name !== "head" && !name.startsWith("hair")) continue;
+    const r = Math.hypot(x, y, z); if (r <= most || (Math.atan2(Math.hypot(x, z), y) > V.faceDeg / 180 * Math.PI && Math.abs(Math.atan2(z, x)) < V.openDeg / 180 * Math.PI)) continue; // la cara
+    P[o] = cx + x * most / r; P[o + 2] = cz + z * most / r; if (y > 0) P[o + 1] = cy + y * most / r;
+  }
+  return P;
+}
+
 const robes = new WeakMap();
 const armBones = new Set([B.upperArmR, B.lowerArmR, B.upperArmL, B.lowerArmL]), handBones = new Set([B.handR, B.handL]);
 
@@ -93,11 +107,12 @@ export function robedBody(carved, look) {
   for (let i = 0; i < carved.skin.length; i++) if (armBones.has(carved.skin[i]) && !(carved.skin2 && handBones.has(carved.skin2[i]) && carved.blend[i] > 60)) colors.set(sleeve, i * 3);
   let result = { ...carved, colors, far: undefined };
   if (!look.veil) {
-    const cape = sculptCape(carved, rgb(look.mantle), B, K.cape), nv = carved.skin.length;
+    const cape = pixelate(sculptCape(carved, rgb(look.mantle), B, K.cape), CLOTH), nv = carved.skin.length;
     const cat = (a, b) => { const out = new a.constructor(a.length + b.length); out.set(a); out.set(b, a.length); return out; };
     for (const k of ["positions", "normals", "colors", "skin", "skin2", "blend"]) result[k] = cat(result[k], cape[k]);
     result.indices = cat(carved.indices, cape.indices.map((v) => v + nv));
   }
+  if (look.veil) result.positions = tuckHair(carved, K.veil);
   dressed.set(ink, result);
   return result;
 }
@@ -365,7 +380,7 @@ export function costumePieces(carved, look, inks) {
   };
   if (look.veil) {
     // EL VELO, SOBRE EL PELO: se ajusta a la cabeza, se recoge en la nuca y cae en pliegues sobre los hombros
-    const j = r("head"), m = sculptVeil([j[0], headBase + K.headCells / 2, j[2]], headBase, mantle, K.veil);
+    const j = r("head"), m = pixelate(sculptVeil([j[0], headBase + K.headCells / 2, j[2]], headBase, mantle, K.veil), CLOTH);
     for (let i = 0; i < m.positions.length; i += 3) for (let k = 0; k < 3; k++) m.positions[i + k] -= j[k];
     out.push({ bone: "head", mesh: m, unlit: false });
   }

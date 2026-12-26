@@ -235,7 +235,7 @@ export function sculptCape(carved, ink, B, C) {
     for (let i = 0; i <= n; i++) { const z = mix(half, -half, i / n), y = mix(start[i][1], C.hem, t), q = skin([X, y, z], [-1, 0, 0]); row.push({ y, z, x: q ? q.p[0] - C.lift : null, bones: q ? q.bones : null }); }
     // lo que pasa del costado del cuerpo sigue la línea de lo de adentro
     for (const dir of [1, -1]) for (let i = n >> 1; i >= 0 && i <= n; i += dir) if (row[i].x == null) { row[i].x = row[i - dir]?.x ?? back; row[i].bones = row[i - dir]?.bones ?? chest; }
-    const even = row.map((q, i) => (row[Math.max(0, i - 1)].x + 2 * q.x + row[Math.min(n, i + 1)].x) / 4);
+    const even = row.map((q, i) => Math.min(...[-2, -1, 0, 1, 2].map((d) => row[clamp(i + d, 0, n)].x))); // el cuerpo es de cuadritos: la tela pasa por fuera del que más sale
     rows.push(row.map((q, i) => {
       const side = smooth(clamp((Math.abs(q.z) - wide + 1.2) / 1.2, 0, 1)), x = far[i] = Math.min(q.x, even[i], far[i] + C.cling, mix(q.x, Math.min(q.x, back), side));
       return [[x - C.fold * t * (0.5 + 0.5 * Math.cos((i / n) * TAU * C.folds)), q.y, q.z], ...q.bones];

@@ -489,6 +489,7 @@
     "robe": {"elbowOut": 2.2},
     "veil": {
       "radiusCells": 9.9,
+      "tuckK": 0.9,
       "tallK": 1,
       "long": 1,
       "domeDeg": 90,
@@ -514,7 +515,7 @@
       "openAt": 0.7,
       "rows": 16,
       "cols": 28,
-      "lift": 0.45,
+      "lift": 0.7,
       "cling": 0.12,
       "fold": 0.7,
       "folds": 6,

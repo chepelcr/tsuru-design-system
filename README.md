@@ -89,7 +89,7 @@ Bump `version`, run `pnpm test && pnpm build`, tag `vX.Y.Z` and publish
 
 ## Avatar in 3D (`src/avatar3d`)
 
-The same person, carved in voxels out of the drawn views (nobody models them twice), with 16 bones and a gait
+The same person, carved in voxels out of the drawn views (nobody models them twice), on 37 bones and with a gait
 whose phase advances with the distance walked. Written for La Ruta del Churchill and shared with it since 0.3.0:
 change it here, never in the game. Two entries, so a page without the character downloads neither:
 
@@ -99,8 +99,9 @@ change it here, never in the game. Two entries, so a page without the character 
 - `@chepelcr/tsuru-design-system/avatar3d/three` — `createAvatarLayer` (one skinned mesh per person) and
   `mountTurntable(canvas, { profile, held, walking })`, the turning view of the editors.
 
-`composeAvatar(profile, { parts: true })` adds which body part painted each cell; the carver needs it. `tuning.json`
-holds every measure. Its people are the same for every app, so a change there changes everyone.
+`composeAvatar(profile, { parts: true })` adds which body part painted each cell; the carver needs it. The body is
+modelled first (`body.js`, `gear.js`, `hats.js` say where everything sits) and then rebuilt in cubes (`pixel.js`); neighbouring
+cubes share the bones of their corners, so a joint bends in one piece. `tuning.json` holds every measure. Its people are the same for every app, so a change there changes everyone.
 
 An app can sell clothes the catalog does not have. It registers the drawings once, and dresses the profile while it
 draws it; none of it is stored in the account:
