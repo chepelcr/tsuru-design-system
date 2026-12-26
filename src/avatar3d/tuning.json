@@ -113,6 +113,8 @@
       "_note": "LAS OREJAS (`voxel.js`). Tsuru pinta la oreja de frente como una celda de piel en sombra a cada lado, a la altura de los ojos; en 3D el redondeo de la cabeza se la comía y el pelo que envuelve la tapaba, y de frente la persona no tenía orejas. Se tallan donde Tsuru las pinta, de `depthCells` de fondo (donde las pinta de costado, o justo delante del pelo si el pelo la tapa), sin redondear y de su mismo tono.",
       "depthCells": 2
     },
+    "neckCells": 1.5,
+    "_neckCellsNote": "EL CUELLO: cuántas celdas se separa la cabeza de los hombros, con todo lo que lleva encima. El cuello se estira hasta ella.",
     "headBackCells": 2,
     "headBackBaldCells": 0,
     "_headBackBaldCellsNote": "LA CABEZA CALVA NO SE CORRE (`voxel.js → headBackOf`): sin pelo que tape la nuca, el cráneo corrido detrás del cuello lo tapaba desde atrás y desde abajo y la cabeza parecía flotar. Calva, el cuello queda bajo el cráneo.",
@@ -155,7 +157,7 @@
       "domeRings": 2, "bandCells": 1.7, "chestAt": 0.5,
       "torso": { "exp": 2.7, "capCells": 0.9, "width": [[0, 0.82], [0.1, 0.98], [0.3, 1.0], [0.62, 0.92], [1, 0.95]], "depth": [[0, 0.72], [0.14, 0.92], [0.35, 0.96], [0.65, 0.88], [1, 0.92]], "chest": 0.35, "lumbar": 0.45, "fatK": 0.12 },
       "belly": { "cells": 3.4, "at": 0.7, "spread": 0.55, "thin": 0.3 },
-      "neck": { "k": 0.86 },
+      "neck": { "k": 0.95 },
       "hips": { "exp": 2.6, "width": [[0, 0.94], [0.5, 1.02], [1, 1.02]], "depth": 0.92, "glute": 0.55, "crotch": 0.9 },
       "leg": { "exp": 2.3, "minHalf": 1.2, "calf": 0.35, "cloth": [[0, 1.12], [0.5, 1.06], [1, 0.97], [1.5, 0.98], [2, 0.96]], "skin": [[0, 1.04], [0.6, 0.96], [1, 0.8], [1.35, 0.88], [1.75, 0.76], [2, 0.84]] },
       "arm": { "half": 1.2, "shoulderDrop": 1.1, "tuckCells": 0.45, "fatK": 0.36, "thinK": 0.22, "cloth": [[0, 1.2], [0.5, 1.1], [1, 1.04], [2, 1.0]], "skin": [[0, 1.06], [0.45, 0.98], [1, 0.82], [1.35, 0.88], [2, 0.64]] },

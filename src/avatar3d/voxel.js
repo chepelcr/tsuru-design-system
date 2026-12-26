@@ -179,7 +179,7 @@ function seatDropOf(carved) {
 export function crownRows() {
   if (!crown) {
     const f = composeAvatar({ ...DEFAULT_AVATAR, height: 0 }, { pose: "stand", motion: "idle", frame: 0, outline: false, parts: true, direction: "front" });
-    crown = f.anchorY - layerBox(f.parts.layers.head)[0];
+    crown = f.anchorY - layerBox(f.parts.layers.head)[0] + VOX.neckCells;
   }
   return crown;
 }
@@ -454,10 +454,11 @@ function carve(profile, headOnly) {
   const headMesh = carveHead({ groups, gbox: shapeBox, keep: ears, owner, bone, at, faceColor, P, W, H, floor, headBone: B.head, cut: profile.weight ? 1 : 0 });
   // LO QUE LLEVA EN LA CABEZA APRIETA EL PELO: bajo la copa de un sombrero queda pegado al cráneo; la vincha y los audífonos, sólo en su franja
   const worn3 = groups.map((G, g) => (/^acc\.(cap|hat|santa|bandHat|headband)$/.test(G.id) && gbox[g][5] >= 0 ? [G.id === "headband" ? 0 : 1, floor - gbox[g][5] - 1, floor - gbox[g][4]] : null)).filter(Boolean);
-  const cover = (y) => worn3.some(([, low]) => y > low - 0.2) ? 1 : 0;
+  const cover = (y) => worn3.some(([, low]) => y - lift > low - 0.2) ? 1 : 0;
+  let lift = 0; // cuánto subió la cabeza sobre el cuello (`voxel.neckCells`)
   const hairOn = (joints, body) => {
     if (headGi < 0 || !headMesh) return null;
-    const q = shapeBox[headGi], lo = P(q[1] + 1, q[2], q[5] + 1), hi = P(q[0], q[3] + 1, q[4]);
+    const q = shapeBox[headGi], lo = P(q[1] + 1, q[2], q[5] + 1 - lift), hi = P(q[0], q[3] + 1, q[4] - lift);
     return sculptHair({ profile, skull: { c: lo.map((v, k) => (v + hi[k]) / 2), h: lo.map((v, k) => (hi[k] - v) / 2) }, chin: lo[1], crown: hi[1], cover, joints, B, body, exp: TUNING.voxel.round.shape.head.exp });
   };
   // el cráneo que el pelo tapa no se dibuja
@@ -519,13 +520,17 @@ function carve(profile, headOnly) {
   const build = buildOf(profile), worn = greedy(owner, bone, W, H, at, faceColor, P), t0 = torso[4], t1 = torso[5] + 1;
   // lo que cuelga delante del torso sale con la panza
   for (let i = 0; i < worn.skin.length; i++) if (worn.skin[i] === B.chest && worn.positions[i * 3] > joints[B.spine][0] + 1) worn.positions[i * 3] += Math.max(0, belly((floor - worn.positions[i * 3 + 1] - t0) / (t1 - t0), build));
-  const sculpted = sculptBody({ profile, rowsOf, ink, isSkin, joints, B, P, W });
+  // EL CUELLO: la cabeza y todo lo que lleva encima suben, y el cuello se estira hasta ella
+  lift = headMesh ? VOX.neckCells : 0; joints[B.head][1] += lift;
+  if (headMesh) for (let i = 1; i < headMesh.positions.length; i += 3) headMesh.positions[i] += lift;
+  for (let i = 0; i < worn.skin.length; i++) if (worn.skin[i] === B.head) worn.positions[i * 3 + 1] += lift;
+  const sculpted = sculptBody({ profile, rowsOf, ink, isSkin, joints, B, P, W, lift });
   for (let b = 16; b < BONES.length; b++) if (!joints[b]) joints[b] = [...joints[PARENT[b]]];
   const hair = hairOn(joints, [sculpted, worn]);
-  for (const m of [headMesh, hair]) faceBuild(m, profile, joints[B.head][1], floor - head[4], joints[B.head][0], m === hair ? 7 : 99);
+  for (const m of [headMesh, hair]) faceBuild(m, profile, joints[B.head][1], floor - head[4] + lift, joints[B.head][0], m === hair ? 7 : 99);
   let mesh = merge(sculpted, worn); if (headMesh) mesh = merge(mesh, underHair(hair)); if (hair) mesh = merge(mesh, hair);
-  const arms = headMesh && temples(profile, headMesh, V.front.parts.layers, floor, ears.size ? Math.max(...[...ears.keys()].map((i) => P(0, Math.floor(i / W) % W + 1, 0)[0])) : null); if (arms) mesh = merge(mesh, arms);
-  let tall = floor - box.reduce((m, b) => (b[1] >= 0 ? Math.min(m, b[4]) : m), H); if (hair) for (let i = 1; i < hair.positions.length; i += 3) tall = Math.max(tall, hair.positions[i]);
+  const arms = headMesh && temples(profile, headMesh, V.front.parts.layers, floor + lift, ears.size ? Math.max(...[...ears.keys()].map((i) => P(0, Math.floor(i / W) % W + 1, 0)[0])) : null); if (arms) mesh = merge(mesh, arms);
+  let tall = lift + floor - box.reduce((m, b) => (b[1] >= 0 ? Math.min(m, b[4]) : m), H); if (hair) for (let i = 1; i < hair.positions.length; i += 3) tall = Math.max(tall, hair.positions[i]);
   return { ...mesh, build, joints, tall, crown: crownRows(), bones: BONES, parent: PARENT };
 }
 

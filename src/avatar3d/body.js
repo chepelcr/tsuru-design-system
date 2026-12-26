@@ -65,7 +65,7 @@ function outline(nx, ny, exp, low = exp) {
  * EL CUERPO de una persona. `rowsOf(id)` da las filas [{ r, x0, x1, y0, y1 }] de una parte (la silueta de sus dos vistas), `ink(id, x, y, r,
  * cara)` el color de una celda y `isSkin(id, r)` si esa fila es piel. Mueve los hombros de `joints` a su sitio y agrega los de los huesos nuevos.
  */
-export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W }) {
+export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, lift = 0 }) {
   const G = sculptor(), build = buildOf(profile), { fat, thin } = build, skinInk = rgb(profile.skin);
   const torso = rowsOf("torso"), hips = rowsOf("hips"), skirt = rowsOf("skirt"), neck = rowsOf("neck");
   const under = (c) => c.map((v) => v * TUNING.voxel.underK);
@@ -131,7 +131,7 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W })
     },
   });
   // ——— EL CUELLO, metido en el torso y en la cabeza ———
-  if (neck.length) tube("neck", reach(neck, 1, 1), { exp: 2.2, nx: 4, ny: 4, shape: (t) => ({ k: [K.neck.k * (1 + 0.42 * fat - 0.12 * thin) * (1 + 0.16 * t), K.neck.k * (1 + 0.3 * fat - 0.1 * thin)] }), bones: (p, t) => (t < 0.45 ? [B.neck, B.head, 0.5] : [B.neck, B.chest, smooth((t - 0.45) / 0.5)]) });
+  if (neck.length) tube("neck", reach(neck, 1, 1), { exp: 2, nx: 6, ny: 6, shape: (t) => ({ up: () => lift * (1 - t), k: [K.neck.k * (1 + 0.42 * fat - 0.12 * thin) * (1 + 0.16 * t), K.neck.k * (1 + 0.3 * fat - 0.1 * thin)] }), bones: (p, t) => (t < 0.45 ? [B.neck, B.head, 0.5] : [B.neck, B.chest, smooth((t - 0.45) / 0.5)]) });
   // ——— LA CADERA: entra en el torso, y abajo se cierra entre las piernas ———
   const H = K.hips;
   if (hips.length) tube("hips", reach(hips, 1, 0), { exp: H.exp, floor: H.crotch, shape: (t) => ({ k: [curve(H.width, t) * (1 + 0.05 * fat) * (t ? 1 : 0.84), H.depth * (t ? 1 : 0.8)], front: belly(1, build) * (t ? 0.8 : 0.4) * (1 - t), back: (H.glute + 0.35 * fat - 0.25 * thin) * bump(t, 0.6, 0.7) }), bones: (p, t) => [B.hips, p[2] > 0 ? B.thighR : B.thighL, 0.4 * smooth((t - 0.45) / 0.55) * smooth(Math.abs(p[2]) / 2.5)] });
