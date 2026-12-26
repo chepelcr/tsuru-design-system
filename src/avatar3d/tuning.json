@@ -506,7 +506,7 @@
       "neckDeg": 112,
       "backDeg": 150,
       "neckCells": 1.6,
-      "armGap": 1.3,
+      "armGap": 1.6,
       "dropCells": 2.5,
       "behindArm": 2.1,
       "overRows": 6,
