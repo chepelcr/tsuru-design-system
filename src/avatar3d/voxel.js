@@ -130,9 +130,14 @@ const legs = new WeakMap();
 function legOf(carved) {
   if (!carved.positions || !carved.skin) return null;
   let L = legs.get(carved); if (L) return L;
-  const of = (name) => { const b = BONES.indexOf(name), J = carved.joints[b], P = carved.positions, q = { up: 0, down: 0, front: 0, back: 0 }; for (let i = 0; i < carved.skin.length; i++) if (carved.skin[i] === b && (b || !carved.blend?.[i])) { const y = P[i * 3 + 1] - J[1]; q.up = Math.max(q.up, y); q.down = Math.max(q.down, -y); q.front = Math.max(q.front, P[i * 3] - J[0]); q.back = Math.max(q.back, J[0] - P[i * 3]); } return q; };
+  // sólo la pierna: la tela de la falda, que va entre la cadera y el muslo (`blend`), hacía creer que el muslo era gordísimo, y la canilla se
+  // estiraba para cerrar la rodilla con él: salía por encima de la falda
+  const of = (name) => { const b = BONES.indexOf(name), J = carved.joints[b], P = carved.positions, q = { up: 0, down: 0, front: 0, back: 0 }; for (let i = 0; i < carved.skin.length; i++) if (carved.skin[i] === b && (name === "shinR" || !carved.blend?.[i])) { const y = P[i * 3 + 1] - J[1]; q.up = Math.max(q.up, y); q.down = Math.max(q.down, -y); q.front = Math.max(q.front, P[i * 3] - J[0]); q.back = Math.max(q.back, J[0] - P[i * 3]); } return q; };
   const hipBone = BONES.indexOf("hips"), dressed = carved.skin.some((b, i) => b === hipBone && carved.blend?.[i]); // la falda cuelga de la cadera: estirarla la bajaba hasta el suelo
-  legs.set(carved, L = { thigh: of("thighR"), shin: of("shinR"), hips: dressed ? { up: 0, down: 0 } : of("hips") }); return L.thigh.down && L.shin.down ? L : null;
+  legs.set(carved, L = { thigh: of("thighR"), shin: of("shinR"), hips: dressed ? { up: 0, down: 0 } : of("hips") });
+  // un vestido largo tapa el muslo entero, que no se arma: se cuenta como uno que baja una celda de la rodilla
+  if (!L.thigh.down && L.shin.down) L.thigh = { ...L.shin, up: 0, down: carved.joints[BONES.indexOf("thighR")][1] - carved.joints[BONES.indexOf("shinR")][1] + 1 };
+  return L.thigh.down && L.shin.down ? L : null;
 }
 
 /**

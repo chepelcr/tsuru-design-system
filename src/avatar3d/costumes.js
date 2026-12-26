@@ -7,10 +7,11 @@
 // hueso) y la 2D (`bake2d.js`, como `extras` del horneado). Las medidas que no salen del cuerpo están en
 // `avatars.json → costumes`, y las tintas son las del pesebre (`materials.json → seasons.nativity`).
 // Puro: sin DOM.
+import { farBodies } from "./lod.js";
 import TUNING from "./tuning.json";
 import { BONES } from "./voxel.js";
 import { lanternMeshes, LANTERN_HEIGHT_CELLS } from "./lantern3d.js";
-import { sculptCape, sculptVeil } from "./gear.js";
+import { sculptCape, sculptToga, sculptVeil } from "./gear.js";
 import { pixelate } from "./pixel.js";
 import { GIFT_LEVELS, SEAL_Y, SEAL_R } from "./gifts.js";
 
@@ -83,20 +84,23 @@ function crownSeat(carved) {
 const CLOTH = { sizeOf: () => 2, shell: true }; // las telas, en los mismos cuadritos finos que lo demás que se lleva puesto
 
 /** EL PELO BAJO EL VELO: lo que se sale de la tela, menos lo que se ve por delante, se recoge adentro. */
-function tuckHair(carved, V) {
-  const P = carved.positions.slice(), [cx, base, cz] = carved.joints[B.head], cy = base + K.headCells / 2, most = V.radiusCells * V.tuckK;
+function tuckHair(carved, V, inM = 0) {
+  const under = new Uint8Array(carved.skin.length), P = carved.positions.slice(), [cx, base, cz] = carved.joints[B.head], cy = base + K.headCells / 2, most = V.radiusCells * V.tuckK - inM;
   for (let i = 0; i < carved.skin.length; i++) {
     const name = BONES[carved.skin[i]], o = i * 3, x = P[o] - cx, y = Math.max(0, P[o + 1] - cy), z = P[o + 2] - cz; if (name !== "head" && !name.startsWith("hair")) continue;
     const r = Math.hypot(x, y, z); if (r <= most || (Math.atan2(Math.hypot(x, z), y) > V.faceDeg / 180 * Math.PI && Math.abs(Math.atan2(z, x)) < V.openDeg / 180 * Math.PI)) continue; // la cara
     P[o] = cx + x * most / r; P[o + 2] = cz + z * most / r; if (y > 0) P[o + 1] = cy + y * most / r;
+    under[i] = 1;
   }
-  return P;
+  return { positions: P, under };
 }
 
 const robes = new WeakMap();
 const armBones = new Set([B.upperArmR, B.lowerArmR, B.upperArmL, B.lowerArmL]), handBones = new Set([B.handR, B.handL]);
 
-/** La túnica es el vestido tallado con las mangas de su tinta; el manto, una tela aparte que cae de los hombros. */
+const legBones = new Set([B.hips, B.thighR, B.thighL, B.shinR, B.shinL]);
+/** La túnica es el cuerpo del vestido tallado, con las mangas de su tinta, y de la cintura para abajo una TOGA hasta el suelo; el manto, una tela aparte
+ *  que cae de los hombros. */
 export function robedBody(carved, look) {
   let dressed = robes.get(carved);
   if (!dressed) robes.set(carved, dressed = new Map());
@@ -106,13 +110,20 @@ export function robedBody(carved, look) {
   // las mangas llegan a la muñeca: lo del antebrazo que se mezcla con la mano se queda de piel
   for (let i = 0; i < carved.skin.length; i++) if (armBones.has(carved.skin[i]) && !(carved.skin2 && handBones.has(carved.skin2[i]) && carved.blend[i] > 60)) colors.set(sleeve, i * 3);
   let result = { ...carved, colors, far: undefined };
-  if (!look.veil) {
-    const cape = pixelate(sculptCape(carved, rgb(look.mantle), B, K.cape), CLOTH), nv = carved.skin.length;
-    const cat = (a, b) => { const out = new a.constructor(a.length + b.length); out.set(a); out.set(b, a.length); return out; };
-    for (const k of ["positions", "normals", "colors", "skin", "skin2", "blend"]) result[k] = cat(result[k], cape[k]);
-    result.indices = cat(carved.indices, cape.indices.map((v) => v + nv));
+  // la falda del vestido y las piernas que la toga tapa no se arman
+  const top = carved.joints[B.hips][1] + K.toga.waistCells, hid = (v) => legBones.has(carved.skin[v]) && carved.positions[v * 3 + 1] < top - 0.4;
+  result.indices = carved.indices.filter((_, i, all) => { const t = i - i % 3; return !(hid(all[t]) && hid(all[t + 1]) && hid(all[t + 2])); });
+  const cat = (a, b) => { const out = new a.constructor(a.length + b.length); out.set(a); out.set(b, a.length); return out; };
+  const wear = (m) => { const nv = result.skin.length; for (const k of ["positions", "normals", "colors", "skin", "skin2", "blend"]) result[k] = cat(result[k], m[k]); result.indices = cat(result.indices, m.indices.map((v) => v + nv)); };
+  const toga = sculptToga(carved, top, { robe: rgb(look.robe[2]), trim: rgb(look.robe[0]), belt: rgb(look.belt || look.mantle) }, B, K.toga);
+  for (const m of toga) wear(pixelate(m, CLOTH));
+  if (!look.veil) wear(pixelate(sculptCape(carved, rgb(look.mantle), B, K.cape, toga), CLOTH));
+  if (look.veil) {
+    const { positions, under } = tuckHair(result, K.veil), full = { ...result, positions: tuckHair(result, K.veil, 1.5).positions, veiled: true };   // (en cuadritos el pelo engorda uno)
+    // …y lo que la tela tapa entero no se arma: recogido se rajaba en rayitas, y ahí nadie lo ve. (De lejos la cabeza se junta de la entera, y no
+    // se junta más de la cuenta —`veiled`—: en cubos grandes el pelo se salía del velo)
+    result = { ...full, positions, far: farBodies(full), indices: result.indices.filter((_, i, all) => { const t = i - i % 3; return !(under[all[t]] && under[all[t + 1]] && under[all[t + 2]]); }) };
   }
-  if (look.veil) result.positions = tuckHair(carved, K.veil);
   dressed.set(ink, result);
   return result;
 }

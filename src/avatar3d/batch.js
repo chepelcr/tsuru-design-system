@@ -6,11 +6,11 @@
 //
 // Los huesos se guardan respecto de un origen cercano al ojo (`around`), porque a kilómetros del origen del mundo los números
 // de la tarjeta sólo distinguen milímetros.
-import { BatchedMesh, BufferAttribute, BufferGeometry, DataTexture, FloatType, Matrix4, MeshDepthMaterial, NearestFilter, RGBAFormat, Vector3 } from "three";
+import { BatchedMesh, BufferAttribute, BufferGeometry, DataTexture, FloatType, Frustum, Matrix4, MeshDepthMaterial, NearestFilter, RGBAFormat, Sphere, Vector3 } from "three";
 import { bonesOf } from "./mesh.js";
 import { BONES } from "./voxel.js";
 
-const NB = BONES.length, WIDE = NB * 3, PAGE_VERTS = 1 << 17, PAGE_PEOPLE = 256, STEP_M = 64;
+const REACH_M = 2, NB = BONES.length, WIDE = NB * 3, PAGE_VERTS = 1 << 17, PAGE_PEOPLE = 256, STEP_M = 64;
 const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
 const HEAD = `attribute vec4 aBone; uniform highp sampler2D uBones;
@@ -58,7 +58,7 @@ function pack({ positions, normals, colors, skin, skin2, blend, indices }) {
 }
 
 export function createPeopleBatch(group, material) {
-  const bones = { value: null }, origin = new Vector3(), M4 = new Matrix4();
+  const bones = { value: null }, origin = new Vector3(), M4 = new Matrix4(), lit = new Frustum(), seen = new Matrix4(), ball = new Sphere();
   boned(material, bones, "gente");
   const depth = boned(new MeshDepthMaterial(), bones, "gente");
   let rows = 0, data = null, moved = false;
@@ -75,8 +75,16 @@ export function createPeopleBatch(group, material) {
     const mesh = new BatchedMesh(PAGE_PEOPLE, Math.max(PAGE_VERTS, verts), Math.max(PAGE_VERTS * 1.6 | 0, index), material);
     // quién se ve ya se sabe al posarla, y a la tarjeta le da igual el orden: ni se recorta ni se ordena por dibujo
     mesh.perObjectFrustumCulled = false; mesh.sortObjects = false; mesh.frustumCulled = false; mesh.castShadow = mesh.receiveShadow = true;
+    // LA SOMBRA, SÓLO DE QUIEN ESTÁ EN SU LUZ: una lámpara alumbra a tres personas, y volvía a dibujar a las doscientas de la página
+    const draw = mesh.onBeforeRender;
+    mesh.onBeforeShadow = function (renderer, object, camera, light, geometry, material) {
+      lit.setFromProjectionMatrix(seen.multiplyMatrices(light.projectionMatrix, light.matrixWorldInverse));
+      const off = []; for (const it of P.who) if (it.on && !lit.intersectsSphere(ball.set(it.at, REACH_M))) { off.push(it); mesh.setVisibleAt(it.id, false); }
+      draw.call(mesh, renderer, null, light, geometry, material);
+      for (const it of off) mesh.setVisibleAt(it.id, true);
+    };
     mesh.customDepthMaterial = depth; mesh.name = "gente"; mesh.position.copy(origin); group.add(mesh);
-    pages.push(P = { mesh, people: 0, bodies: 0 });
+    pages.push(P = { mesh, people: 0, bodies: 0, who: new Set() });
     return P;
   }
   /** La página donde vive un cuerpo (se sube la primera vez que alguien lo usa). */
@@ -90,21 +98,22 @@ export function createPeopleBatch(group, material) {
   }
   function leave(it) {
     if (!it.home) return;
-    it.home.page.mesh.deleteInstance(it.id); it.home.page.people--; it.home.users--; it.home = null;
+    it.home.page.mesh.deleteInstance(it.id); it.home.page.people--; it.home.page.who.delete(it); it.home.users--; it.home = null;
   }
   return {
     /** Un lugar para una persona: `body` es su cuerpo, o uno de sus niveles de lejos. */
-    join() { if (!free.length) { const from = rows; room(Math.max(64, rows * 2)); for (let r = rows - 1; r >= from; r--) free.push(r); } return { row: free.pop(), home: null, id: -1, on: true }; },
+    join() { if (!free.length) { const from = rows; room(Math.max(64, rows * 2)); for (let r = rows - 1; r >= from; r--) free.push(r); } return { row: free.pop(), home: null, id: -1, on: true, at: new Vector3() }; },
     wear(it, body) {
       const H = home(body); if (it.home === H) return;
       leave(it);
       if (H.page.people >= PAGE_PEOPLE) return;
-      it.home = H; H.users++; H.page.people++; it.id = H.page.mesh.addInstance(H.id); it.on = true;
+      it.home = H; H.users++; H.page.people++; H.page.who.add(it); it.id = H.page.mesh.addInstance(H.id); it.on = true;
       M4.identity(); M4.elements[0] = it.row; H.page.mesh.setMatrixAt(it.id, M4);
     },
     show(it, on) { if (it.home && it.on !== on) { it.on = on; it.home.page.mesh.setVisibleAt(it.id, on); } },
     /** Los huesos de alguien, ya puestos en el mundo, contra su postura de reposo (`rest`: dónde nace cada uno en el cuerpo). */
     pose(it, list, joints, fit = null) {
+      it.at.setFromMatrixPosition(list[0].matrixWorld);
       for (let b = 0; b < NB; b++) {
         const e = list[b].matrixWorld.elements, J = joints[b], o = (it.row * WIDE + b * 3) * 4, F = fit?.[b], k = F ? F[0] : 1, far = F ? F[1] : 0;
         for (let i = 0; i < 3; i++) {
@@ -115,7 +124,19 @@ export function createPeopleBatch(group, material) {
       }
     },
     /** La misma postura, corrida: a lo lejos nadie nota que el paso va de a dos o tres cuadros. */
-    slide(it, dx, dy, dz) { const d = [dx, dy, dz]; for (let b = 0; b < WIDE; b++) data[(it.row * WIDE + b) * 4 + 3] += d[b % 3]; },
+    slide(it, dx, dy, dz) { it.at.x += dx; it.at.y += dy; it.at.z += dz; const d = [dx, dy, dz]; for (let b = 0; b < WIDE; b++) data[(it.row * WIDE + b) * 4 + 3] += d[b % 3]; },
+    /** …y lo mismo a quien va en un asiento que se voltea: la postura entera, movida por `M` (de cómo iba la raíz a cómo va). */
+    carry(it, M) {
+      const m = M.elements, w = [0, 0, 0, 0], O = [origin.x, origin.y, origin.z]; it.at.applyMatrix4(M);
+      for (let b = 0; b < NB; b++) {
+        const o = (it.row * WIDE + b * 3) * 4;
+        for (let c = 0; c < 4; c++) {
+          const x = data[o + c] + (c === 3 ? O[0] : 0), y = data[o + 4 + c] + (c === 3 ? O[1] : 0), z = data[o + 8 + c] + (c === 3 ? O[2] : 0);
+          for (let i = 0; i < 3; i++) w[i] = m[i] * x + m[4 + i] * y + m[8 + i] * z + (c === 3 ? m[12 + i] - O[i] : 0);
+          data[o + c] = w[0]; data[o + 4 + c] = w[1]; data[o + 8 + c] = w[2];
+        }
+      }
+    },
     leave(it) { leave(it); free.push(it.row); },
     /** El ojo de este cuadro; `true` si el origen cambió y hay que posar a todos de nuevo. */
     around(x, y, z) {

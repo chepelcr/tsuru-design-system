@@ -203,7 +203,7 @@ export const packTop = (J, B) => J[B.neck][1] - K.backpack.belowNeck;
 
 /** UNA TELA de `rows` filas de puntos [[x, y, z], ...bones]: dos caras, la de adentro más oscura, cerradas por el borde. */
 function cloth(rows, thick, ink, folds) {
-  const G = sculptor(), n = rows[0].length, deep = shade(ink, -0.22), tone = (r, i) => shade(ink, -0.16 * (1 - (folds.at(r, (i + 0.5) / (n - 1)))));
+  const G = sculptor(), n = rows[0].length, deep = shade(ink, folds.deep ?? -0.22), tone = (r, i) => shade(ink, -0.16 * (1 - (folds.at(r, (i + 0.5) / (n - 1)))));
   const normal = (r, i) => { const a = sub(rows[r][Math.min(n - 1, i + 1)][0], rows[r][Math.max(0, i - 1)][0]), b = sub(rows[Math.min(rows.length - 1, r + 1)][i][0], rows[Math.max(0, r - 1)][i][0]), q = cross(b, a); return Math.hypot(...q) < 1e-6 ? [0, 1, 0] : unit(q); };
   const out = rows.map((R) => R.map(([p, ...b]) => G.point(p, ...b))), inn = rows.map((R, r) => R.map(([p, ...b], i) => G.point(add(p, normal(r, i), -thick), ...b)));
   for (let r = 0; r + 1 < rows.length; r++) for (let i = 0; i + 1 < n; i++) {
@@ -220,9 +220,9 @@ function cloth(rows, thick, ink, folds) {
  * EL MANTO (`costumes.cape`): se posa sobre los hombros, de adelante hacia atrás y rodeando el cuello, y de ahí cae por la espalda hasta el ruedo.
  * Arriba termina antes de donde nace el brazo, y más abajo se abre por DETRÁS de él: los brazos se mueven libres y nunca lo atraviesan.
  */
-export function sculptCape(carved, ink, B, C) {
+export function sculptCape(carved, ink, B, C, under = []) {
   const J = carved.joints, bones = new Set(["hips", "spine", "chest", "clavicleR", "clavicleL", "thighR", "thighL"].map((k) => B[k])), arm = J[B.upperArmR], X = J[B.spine][0];
-  const skin = shell([{ ...carved, indices: carved.indices.subarray(0, carved.trunk) }], bones), n = C.cols, m = C.rows, over = C.overRows, rows = [], chest = [B.chest];
+  const skin = shell([{ ...carved, indices: carved.indices.subarray(0, carved.trunk) }, ...under], bones), n = C.cols, m = C.rows, over = C.overRows, rows = [], chest = [B.chest];
   const wide = arm[2] - C.armGap, low = arm[1] - C.dropCells, back = arm[0] - C.behindArm;
   // sobre el hombro: rayos que giran de adelante-arriba a atrás; junto al cuello arrancan más atrás
   for (let r = 0; r < over; r++) rows.push(Array.from({ length: n + 1 }, (_, i) => {
@@ -242,6 +242,30 @@ export function sculptCape(carved, ink, B, C) {
     }));
   }
   return cloth(rows, C.thick, ink, { at: (r, f) => 1 - smooth(((r - over) / m) * 2.5) * (0.5 - 0.5 * Math.cos(f * TAU * C.folds)) });
+}
+
+/**
+ * LA TOGA (`costumes.toga`), de la cintura al suelo: a diferencia del vestido no hace vuelo, cae derecha en pliegues hasta el ruedo y adelante se
+ * levanta un poquito para que asomen los pies. Con su orilla (`trim`) y el cinto de cuerda amarrado, con las dos puntas colgando.
+ * `top` es el alto de la cintura; envuelve lo que el cuerpo mida ahí.
+ */
+export function sculptToga(carved, top, inks, B, C) {
+  const bones = new Set(["hips", "spine", "chest", "thighR", "thighL"].map((k) => B[k])), O = carved.joints[B.hips];
+  const skin = shell([{ ...carved, indices: carved.indices.subarray(0, carved.trunk) }], bones), n = C.cols, m = C.rows;
+  const dirs = Array.from({ length: n + 1 }, (_, i) => { const a = (i % n) / n * TAU; return [Math.cos(a), 0, Math.sin(a)]; });
+  const reach = (y) => dirs.map((d) => skin([O[0], y, O[2]], d)?.far ?? null), r0 = reach(top).map((r) => (r ?? 3) + C.lift), hip = reach(top - C.hipCells).map((r, i) => Math.max(r0[i], (r ?? 0) + C.lift));
+  const row = (t, grow = 0) => dirs.map((d, i) => {
+    const hem = 1 / Math.hypot(d[0] / C.hemCells[0], d[2] / C.hemCells[1]), h = C.hipCells / (top - C.hem), k = t < h ? mix(r0[i], hip[i], smooth(t / h)) : mix(hip[i], Math.max(hip[i], hem), smooth((t - h) / (1 - h)));
+    const r = k + grow - C.fold * smooth(t * 1.6) * (0.5 + 0.5 * Math.cos(i / n * TAU * C.folds)), y = mix(top, C.hem + C.toesCells * smooth((d[0] - 0.35) / 0.5), t);
+    return [[O[0] + d[0] * r, y, O[2] + d[2] * r], B.hips];
+  });
+  const rows = Array.from({ length: m + 1 }, (_, j) => row(j / m)), tone = { at: (r, f) => 1 - smooth(r / m * 2) * (0.5 + 0.5 * Math.cos(f * TAU * C.folds)), deep: -0.1 }, flat = { at: () => 1, deep: -0.08 };
+  const edge = 1 - C.trimCells / (top - C.hem), belt = (y, grow) => r0.map((r, i) => [[O[0] + dirs[i][0] * (r + grow), y, O[2] + dirs[i][2] * (r + grow)], B.hips]);
+  const f = Math.round(n * C.knotAt), at = (i, y, out) => [O[0] + dirs[i][0] * (hip[i] + out), y, O[2] + dirs[i][2] * (hip[i] + out)];
+  return [
+    cloth(rows, C.thick, inks.robe, tone), cloth([row(edge, 0.25), row(1, 0.25)], C.thick, inks.trim, flat), cloth([belt(top + C.beltCells / 2, 0.3), belt(top - C.beltCells / 2, 0.35)], 0.3, inks.belt, flat),
+    ...[0, 1].map((q) => cloth([top, top - C.tailCells[q]].map((y) => [f + q, f + q + 0.6].map((i) => [at(Math.floor(i), y, 0.55).map((v, k) => (k === 2 ? v - (i % 1) * 1.4 : v)), B.hips])), 0.3, inks.belt, flat)),
+  ];
 }
 
 /** EL VELO (`costumes.veil`) alrededor del centro `c` de la cabeza: `rows` son [alto sobre la nuca o ángulo, radio, medio ángulo abierto al frente]. */

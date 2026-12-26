@@ -7,7 +7,7 @@
 // Las personas se piden por DUEÑO (el objeto que la entrega cada cuadro: el actor del paseo, un peatón): una
 // que no se pidió en este cuadro se esconde, y una que no se pide en un rato se suelta.
 import {
-  Frustum, Matrix4, Sphere, Vector3, Bone, BoxGeometry, BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  Frustum, Matrix4, Quaternion, Sphere, Vector3, Bone, BoxGeometry, BufferAttribute, BufferGeometry, Color, Group, Mesh, MeshBasicMaterial, MeshLambertMaterial,
   SphereGeometry, Uint16BufferAttribute,
 } from "three";
 import TUNING from "./tuning.json";
@@ -43,6 +43,8 @@ export function buildGeometry(carved) {
 
 
 const bf = new Vector3(), bu = new Vector3(), bs = new Vector3(), bm = new Matrix4();   // el marco de quien va en un asiento
+const turned = new Quaternion(), carried = new Matrix4(), stood = new Matrix4();
+function basisOf({ f, up }) { bf.set(f[0], f[2], f[1]); bu.set(up[0], up[2], up[1]); return turned.setFromRotationMatrix(bm.makeBasis(bf, bu, bs.crossVectors(bf, bu))); }
 const LEGS = ["shinR", "footR", "shinL", "footL"].map((b) => BONES.indexOf(b));
 
 /** `jumpRate`: how fast someone who jumps goes up and down (radians per unit of `o.ph`). */
@@ -59,7 +61,7 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
   const stats = { people: 0, shapes: 0, built: 0 };
   const paints = new Map();   // las tintas lisas de las sillas y las cañas, una por color
   const paint = (hex) => { let m = paints.get(hex); if (!m) { m = applyLamps(new MeshLambertMaterial({ color: new Color(hex) })); paints.set(hex, m); } return m; };
-  let frame = 0, now = 0, looking = false, turns = 0, fresh = false;
+  let frame = 0, now = 0, looking = false, zoom = 1, turns = 0, fresh = false;
   const view = new Frustum(), viewM = new Matrix4(), near = new Sphere(), eyeAt = new Vector3(), lens = new Vector3();
   const away = (X, Y, Z, r) => looking && !view.intersectsSphere(near.set(eyeAt.set(X, Y, Z), r));
 
@@ -258,7 +260,7 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
     group, stats, away,
     lookFrom(camera) {
       looking = !!camera;
-      if (camera) { camera.updateMatrixWorld(); lens.setFromMatrixPosition(camera.matrixWorld); fresh = batch.around(lens.x, lens.y, lens.z) || fresh; view.setFromProjectionMatrix(viewM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); }
+      if (camera) { camera.updateMatrixWorld(); lens.setFromMatrixPosition(camera.matrixWorld); zoom = Math.min(1, LOD.lens / (camera.projectionMatrix.elements[5] || 1)); fresh = batch.around(lens.x, lens.y, lens.z) || fresh; view.setFromProjectionMatrix(viewM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); }
     },
     begin() { frame++; now = performance.now() / 1000; pumpModels(); },
     /**
@@ -301,11 +303,16 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
       p.away = away(o.X, o.Y + 1, o.Z, OFFSCREEN_M);
       if (p.away) { p.root.visible = false; batch.show(p.it, false); if (p.towel) p.towel.visible = false; return true; }
       // DE LEJOS, MENOS: el cuerpo con menos caras, y el paso de a varios cuadros (cada quien en su turno); entre uno y otro se corre
-      p.level = looking ? levelFor(p, Math.hypot(o.X - lens.x, o.Y - lens.y, o.Z - lens.z)) : 0;
+      p.level = looking ? levelFor(p, Math.hypot(o.X - lens.x, o.Y - lens.y, o.Z - lens.z) * zoom) : 0;
       batch.wear(p.it, p.level ? farBodies(shape.body)[p.level - 1] : shape.body);
       batch.show(p.it, p.root.visible && p.show);
-      const plain = !(o.basis || o.chair || o.dress || o.held || o.rod || o.helmet || o.towel || o.lying || o.jump);
-      if (plain && p.posed === frame - 1 && !fresh && !p.dressed && (frame + p.turn) % LOD.every[p.level]) {
+      const plain = !(o.chair || o.dress || o.held || o.rod || o.helmet || o.towel || o.lying || o.jump);
+      if (plain && !!p.was === !!o.basis && p.posed === frame - 1 && !fresh && !p.dressed && (frame + p.turn) % LOD[o.basis ? "seat" : "every"][p.level]) {
+        // en un asiento que se voltea la raíz gira: se lleva la postura entera con ella
+        if (o.basis) {
+          basisOf(o.basis); bu.set(o.X, o.Y + p.up, o.Z); batch.carry(p.it, carried.compose(bu, turned, bs.setScalar(p.cellM)).multiply(stood.copy(p.was).invert())); p.was.compose(bu, turned, bs);
+          p.px = o.X; p.py = o.Y; p.pz = o.Z; p.posed = frame; return true;
+        }
         batch.slide(p.it, o.X - p.px, o.Y - p.py, o.Z - p.pz); p.px = o.X; p.py = o.Y; p.pz = o.Z; p.posed = frame; return true;
       }
       const jump = o.jump ? Math.abs(Math.sin((o.ph || 0) * jumpRate)) * o.jump : 0;
@@ -315,8 +322,7 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
       p.root.rotation.set(o.roll || 0, -o.facing, o.lying === "down" ? -Math.PI / 2 : o.lying ? Math.PI / 2 : 0);
       // EN UN ASIENTO QUE SE VOLTEA (`basis`, hacia dónde mira y su arriba, en el mundo): el martillo, el barco, las sillas
       if (o.basis) {
-        const { f, up } = o.basis;
-        bf.set(f[0], f[2], f[1]); bu.set(up[0], up[2], up[1]); p.root.quaternion.setFromRotationMatrix(bm.makeBasis(bf, bu, bs.crossVectors(bf, bu)));
+        p.root.quaternion.copy(basisOf(o.basis));
       }
       p.root.scale.setScalar(cellM);
       // los pies a su apoyo (`feet`, metros desde la raíz: adelante, arriba), en celdas
@@ -363,6 +369,7 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
       p.dressed = !!(p.dress?.length || p.held?.length || p.chair || p.rod || p.helmet);
       if (p.dressed !== !!p.root.parent) { if (p.dressed) group.add(p.root); else group.remove(p.root); }
       p.root.updateMatrixWorld(true);
+      if (o.basis) { (p.was ??= new Matrix4()).copy(p.root.matrixWorld); p.up = p.root.position.y - o.Y; p.cellM = cellM; } else p.was = null;   // (quien brinca se inclina a ratos)
       batch.pose(p.it, p.bones, shape.joints, pose.fit);
       p.px = o.X; p.py = o.Y; p.pz = o.Z; p.posed = frame;
       return true;

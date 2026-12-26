@@ -148,6 +148,7 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
     if (leg.length) {
       const hip = j("thigh")[1], knee = j("shin")[1], ankle = j("foot")[1], Y = (r) => P(0, 0, r)[1], rows = reach(leg, 1, 1), e = L.kneeCells - 0.01;
       const box = (part, bones, more, own = 1) => tube(`leg${s}`, part, { exp: L.exp, nx: 4, ny: 4, cap: 0.1, floorInk: null, ...more, bones, shape: (t, m, skin) => { const k = (skin ? L.skin : L.cloth) * (1 + fat * 0.1) * own, min = (v) => Math.max(k, L.minHalf * own / v); return { k: [min(m[2]), min(m[3])] }; } });
+      // (bajo la falda el muslo no se arma: al dar el paso la atravesaba y la pierna salía por encima de la tela)
       box(rows.filter((q) => Y(q.r) > knee - e), () => [b("thigh")], { cap: 0.5, floor: 0.1 });
       box(rows.filter((q) => Y(q.r) - 1 < knee + e), (p) => [b("shin"), b("foot"), bend(p[1], ankle, 0.9)], {}, 0.996);
     }

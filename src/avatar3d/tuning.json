@@ -1,9 +1,12 @@
 {
   "lod": {
-    "_note": "LA GENTE DE LEJOS (`lod.js`, `layer.js`): hasta `farM[0]` metros del ojo cada quien va entero; después, con los vértices juntados en cubos de `cells[i]` celdas (una persona mide unas cuarenta). `every`: de a cuántos cuadros da el paso en cada nivel. `holdK`: cuánto más lejos hay que irse para bajar de detalle, y así nadie parpadea en el borde.",
+    "_note": "LA GENTE DE LEJOS (`lod.js`, `layer.js`): hasta `farM[0]` metros del ojo cada quien va entero; después, con los vértices juntados en cubos de `cells[i]` celdas (una persona mide unas cuarenta). `head`: el lado de los cubos con que se arma de nuevo la cabeza, para que la cara no se derrita. `every`: de a cuántos cuadros da el paso en cada nivel. `seat`: lo mismo para quien va sentado en un juego, que entre paso y paso viaja con su asiento. `lens`: el acercamiento del lente con que se midieron los metros (con más, cuenta como estar más cerca). `holdK`: cuánto más lejos hay que irse para bajar de detalle, y así nadie parpadea en el borde.",
+    "head": [1, 1, 2],
     "cells": [1, 2, 4],
     "farM": [11, 24, 60],
     "every": [1, 1, 2, 3],
+    "seat": [1, 3, 5, 8],
+    "lens": 1.7,
     "holdK": 1.15
   },
   "voxel": {
@@ -515,6 +518,11 @@
       "fold": 0.7,
       "folds": 6,
       "thick": 0.25
+    },
+    "toga": {
+      "_note": "de la cintura (`waistCells` sobre la cadera) al suelo (`hem`), derecha: `hemCells` es medio fondo y medio ancho del ruedo, `toesCells` lo que se levanta adelante para que asomen los pies, `trimCells` la orilla, `tailCells` las puntas del cinto y `knotAt` dónde se amarra (vueltas desde el frente)",
+      "waistCells": 2.2, "hipCells": 3, "hem": 0.35, "hemCells": [3.9, 5.2], "toesCells": 0.9, "trimCells": 1.5, "beltCells": 1.1, "tailCells": [5.5, 4.2], "knotAt": 0.04,
+      "rows": 12, "cols": 36, "folds": 9, "fold": 0.9, "lift": 0.6, "thick": 0.5
     },
     "crown": {"sinkCells": 2.1, "radiusCells": 6.4, "depthK": 0.92, "heightCells": 1.65, "tipCells": 1.85, "rimCells": 0.45},
     "halo": {"liftCells": 3.5, "radiusCells": 8},

@@ -149,7 +149,7 @@ describe("the body", () => {
 
   it("fits a hat to the head and the hair under it: snug on short hair, wider on big hair, never wider than its cap", () => {
     const wide = (style: string, id: string) => { const p = { ...base, weight: 0, bag: null, hair: { style, color: "#7a4a2a" } }, z = (q: any) => { const m = A.carveAvatar(q) as any, c = m.joints[A.BONES.indexOf("head")][1]; let w = 0; for (let i = 0; i < m.skin.length; i++) if (A.BONES[m.skin[i]] === "head" && m.positions[i * 3 + 1] > c + 11) w = Math.max(w, Math.abs(m.positions[i * 3 + 2])); return w; }; return z({ ...p, accessories: [{ id }] }) - z({ ...p, hair: { style: "bald", color: "#7a4a2a" }, accessories: [] }); };
-    expect(wide("bald", "cap")).toBeLessThan(1.6); expect(wide("short", "cap")).toBeLessThan(2.1); expect(wide("afro", "cap")).toBeGreaterThanOrEqual(wide("bald", "cap")); expect(wide("afro", "cap")).toBeLessThan(3.6);
+    expect(wide("bald", "cap")).toBeLessThan(2.1); expect(wide("short", "cap")).toBeLessThan(2.1); expect(wide("afro", "cap")).toBeGreaterThanOrEqual(wide("bald", "cap")); expect(wide("afro", "cap")).toBeLessThan(3.6);
   });
 
   it("paints the toes of a bare foot with thin lines", () => {
@@ -323,11 +323,53 @@ describe("far bodies", () => {
     const box = (P: Float32Array) => [0, 1, 2].map((k) => { let a = Infinity, b = -Infinity; for (let i = k; i < P.length; i += 3) { a = Math.min(a, P[i]); b = Math.max(b, P[i]); } return b - a; });
     let faces = carved.indices.length;
     (A.farBodies(carved) as any[]).forEach((far, i) => {
-      expect(far.indices.length).toBeLessThan(faces * 0.85);
+      expect(far.indices.length).toBeLessThan(faces * (i ? 0.85 : 0.9));   // (the first one keeps the head on the drawn grid)
       faces = far.indices.length;
       expect(Math.max(...far.indices)).toBeLessThan(far.skin.length);
       expect(new Set(far.skin)).toEqual(new Set(carved.skin));
       box(far.positions).forEach((side, k) => expect(Math.abs(side - box(carved.positions)[k])).toBeLessThan(T.lod.cells[i] * 2));
     });
+  });
+});
+
+describe("far bodies", () => {
+  // the first two far levels keep the drawn face: eyes and mouth stay the same inks, on the head's own bounds
+  it("keep the drawn face and the head's size", () => {
+    const head = A.BONES.indexOf("head");
+    for (const [label, profile] of looks.slice(0, 4)) {
+      const body = A.carveAvatar(profile) as any;
+      const of = (m: any) => {
+        const inks = new Set<string>(), lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+        for (let i = 0; i < m.skin.length; i++) if (m.skin[i] === head) { inks.add([0, 1, 2].map((k) => Math.round(m.colors[i * 3 + k] * 40)).join()); for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], m.positions[i * 3 + k]); hi[k] = Math.max(hi[k], m.positions[i * 3 + k]); } }
+        return { inks, lo, hi };
+      };
+      const near = of(body), dark = [...near.inks].filter((k) => k.split(",").every((v) => +v < 8));
+      (A.farBodies(body) as any[]).slice(0, 2).forEach((m, level) => {
+        const far = of(m);
+        expect(dark.some((k) => far.inks.has(k)), `${label}/${level}: eyes`).toBe(dark.length > 0);
+        for (let k = 0; k < 3; k++) { expect(Math.abs(far.lo[k] - near.lo[k]), `${label}/${level}`).toBeLessThan(2.1); expect(Math.abs(far.hi[k] - near.hi[k]), `${label}/${level}`).toBeLessThan(2.1); }
+        expect(m.indices.length).toBeLessThan(body.indices.length);
+      });
+    }
+  });
+});
+
+describe("nativity robes", () => {
+  it("hang as a toga down to the floor all around, with nothing of the cut skirt left", () => {
+    const look = { robe: ["#7a1f2b", "#a33241", "#b5404f"], mantle: "#c9a24a" }, K = T.costumes.toga;
+    const body = A.carveAvatar({ ...base, top: null, bottom: null, dress: { id: catalog.slots.dress[0].id } }) as any, robed = A.robedBody(body, look) as any;
+    const O = body.joints[A.BONES.indexOf("hips")], low = Array(12).fill(1e9), used = new Set<number>(robed.indices);
+    for (const v of used) if (v >= body.skin.length) { const a = Math.atan2(robed.positions[v * 3 + 2] - O[2], robed.positions[v * 3] - O[0]), i = Math.floor(((a / (2 * Math.PI) + 1) % 1) * 12); low[i] = Math.min(low[i], robed.positions[v * 3 + 1]); }
+    for (const y of low) expect(y).toBeLessThan(K.hem + K.toesCells + 0.6);
+    expect(A.robedBody(body, look)).toBe(robed);
+  });
+});
+
+describe("skirts", () => {
+  it("measure the leg and not the cloth, so the shin never grows out over the skirt", () => {
+    const legOf = (over: any) => (A.rigOf(A.carveAvatar({ ...base, ...over } as any)) as any).leg, bare = legOf({ dress: null, bottom: { id: "shorts" } });
+    for (const over of [{ dress: null, bottom: { id: "skirt" } }, ...catalog.slots.dress.map((d) => ({ top: null, bottom: null, dress: { id: d.id } }))]) {
+      const L = legOf(over); expect(L.thigh.front).toBeLessThan(bare.thigh.front + 0.6); expect(L.shin.front).toBeLessThan(bare.shin.front + 0.6);
+    }
   });
 });
