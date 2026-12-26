@@ -43,20 +43,23 @@ export function sculptHair({ profile, skull, chin, crown, cover, joints: J, B, b
   const dirOf = (a, f) => { const s = Math.sin(f), x = s * Math.cos(a), y = Math.cos(f); return [x * ct - y * st, x * st + y * ct, s * Math.sin(a)]; };
 
   // LAS CADENAS: dónde se dobla lo que cuelga. El hueso de cada una nace a la altura de las orejas y el de la punta, a media caída
-  const pivotY = rowY(K.pivotAt), lowest = [180, 90, -90].map((g) => rowY(Y.braids && g !== 180 ? Y.braids.to : curve(Y.ends, Math.abs(g))));
+  const pivotY = rowY(Y.braids ? Y.braids.from : K.pivotAt), lowest = [180, 90, -90].map((g) => rowY(Y.braids && g !== 180 ? Y.braids.to : curve(Y.ends, Math.abs(g))));
   const seat = [[c[0] - h[0], c[2]], [c[0] - 1, c[2] + h[2]], [c[0] - 1, c[2] - h[2]]];
   chains.forEach(([a, b], i) => { const low = Math.min(pivotY - 1, lowest[i]); J[B[a]] = [seat[i][0], pivotY, seat[i][1]]; J[B[b]] = [seat[i][0], mix(pivotY, low, 0.5), seat[i][1]]; });
   const bonesAt = (p, a, chain = null) => {
-    if (!Y.loose || p[1] >= pivotY) return [B.head, B.head, 0];
+    if (!(Y.loose || chain != null) || p[1] >= pivotY) return [B.head, B.head, 0];
     const i = chain ?? (Math.abs(a) > K.backFrom * RAD ? 0 : a > 0 ? 1 : 2), [h1, h2] = chains[i], y2 = J[B[h2]][1], k1 = smooth((pivotY - p[1]) / Math.max(1, (pivotY - y2) * 0.8)), k2 = smooth((y2 + 1.5 - p[1]) / 3);
     return k2 > 0 ? [B[h1], B[h2], k2] : [B.head, B[h1], k1];
   };
+
+  // EL PEINADO DE TRENZAS: la raya al medio atrás, y todo lo de los lados y la nuca se recoge hacia donde nace la trenza de su lado
+  const gatherTo = (a, y) => { const T = Y.braids, d = Math.abs(a) / RAD; if (!T || d < T.pullFrom) return a; const t = clamp((crown - y) / (crown - rowY(T.from)), 0, 1); return mix(a, Math.sign(a) * (T.a0 + (d - T.a0) * T.knot) * RAD, smooth(t ** T.late)); };
 
   /** El camino de una hebra: del remolino hacia abajo hasta `end`. Cada paso { p, n, s, hang }: el punto sobre lo que descansa, hacia dónde mira y cuánto lleva cayendo. */
   function path(a, end) {
     const P = []; let f = 0.02, last = null, s = 0, p, n;
     for (;;) {
-      p = onSkull(dirOf(a, f)); n = outward(p); if (last) s += Math.hypot(p[0] - last[0], p[1] - last[1], p[2] - last[2]);
+      p = onSkull(dirOf(last ? gatherTo(a, last[1]) : a, f)); n = outward(p); if (last) s += Math.hypot(p[0] - last[0], p[1] - last[1], p[2] - last[2]);
       P.push({ p, n, s, hang: 0 }); last = p;
       if (p[1] <= end || f > 2.9 || (Y.loose && n[1] < 0.02)) break;
       f += 0.09;
@@ -73,10 +76,10 @@ export function sculptHair({ profile, skull, chin, crown, cover, joints: J, B, b
 
   // ——— LO DE ABAJO: una capa lisa, a medio volumen, para que entre dos mechones se vea pelo y no el cráneo ni el cielo ———
   if (Y.volume > 0.65) {
-    const n = 18, m = 6; let first = null, last = null;
+    const n = 18, m = Y.under ? 9 : 6; let first = null, last = null;
     for (let i = 0; i <= n; i++) {
-      const a = i / n * TAU - Math.PI, end = rowY(Math.min(K.pivotAt + 0.2, ...[-14, 0, 14].map((d) => curve(Y.ends, Math.abs(((a / RAD + d + 540) % 360) - 180)))) - K.underUp), P = path(a, end).filter((q) => !q.hang), l = P.at(-1).s;
-      const line = i === n ? first : Array.from({ length: m + 1 }, (_, j) => { const s = j / m * l; let q = 1; while (q < P.length - 1 && P[q].s < s) q++; const A = P[q - 1], C = P[q], f = clamp((s - A.s) / (C.s - A.s || 1), 0, 1), v = cover(mix(A.p[1], C.p[1], f)) ? -0.6 : j === m ? 0.15 : Y.volume * K.underK; return G.point(A.p.map((w, d) => mix(w, C.p[d], f) + mix(A.n[d], C.n[d], f) * v), B.head); });
+      const a = i / n * TAU - Math.PI, end = rowY(Math.min(Y.under ? 9 : K.pivotAt + 0.2, ...[-14, 0, 14].map((d) => curve(Y.under || Y.ends, Math.abs(((a / RAD + d + 540) % 360) - 180)))) - K.underUp), P = path(a, end).filter((q) => !q.hang), l = P.at(-1).s;
+      const line = i === n ? first : Array.from({ length: m + 1 }, (_, j) => { const s = j / m * l; let q = 1; while (q < P.length - 1 && P[q].s < s) q++; const A = P[q - 1], C = P[q], f = clamp((s - A.s) / (C.s - A.s || 1), 0, 1), v = cover(mix(A.p[1], C.p[1], f)) ? -0.6 : j === m ? (Y.under ? 0.75 : 0.15) : Y.under && j > 5 ? 0.85 : Y.volume * K.underK; return G.point(A.p.map((w, d) => mix(w, C.p[d], f) + mix(A.n[d], C.n[d], f) * v), B.head); });
       if (last) for (let j = 0; j < m; j++) G.face([last[j], line[j], line[j + 1], last[j + 1]], mul(ink, K.shade * 0.6));
       first ??= line; last = line;
     }
@@ -90,7 +93,7 @@ export function sculptHair({ profile, skull, chin, crown, cover, joints: J, B, b
     // donde el peinado cambia de largo de golpe (la cara), el canto del mechón se cierra contra el cráneo y no se ve por debajo
     const wall = [-1, 1].map((e) => Math.abs(endOf(a0 / RAD + e * 360 / N) - endOf(a0 / RAD)) > 0.12), sides = [[], []];
     for (let k = 0; k <= sub; k++) {
-      const u = -1 + 2 * k / sub, spine = path(a0 + u * half + lean, end + (Y.point ?? 0.6) * u * u), len = spine.at(-1).s; lines.push({ u, spine, len });
+      const u = -1 + 2 * k / sub, spine = path(Y.braids ? Math.sign(a0) * clamp(Math.abs(a0 + u * half), 0.001, Math.PI - 0.001) : a0 + u * half + lean, end + (Y.point ?? 0.6) * u * u), len = spine.at(-1).s; lines.push({ u, spine, len });
     }
     const len = Math.max(...lines.map((l) => l.len)), M = clamp(Math.round(len / (Y.stepCells ?? K.stepCells)), 4, 16), grid = [], inner = [];
     const hangs = lines.some((l) => l.spine.at(-1).hang > 1);
@@ -130,13 +133,14 @@ export function sculptHair({ profile, skull, chin, crown, cover, joints: J, B, b
       last = R;
     });
   }
-  // ——— LAS TRENZAS: de detrás de cada oreja, sobre el hombro y hacia el pecho ———
+  // ——— LAS TRENZAS: nacen del pelo recogido detrás de cada oreja, amarradas con su cola, y bajan sobre el hombro hacia el pecho ———
   if (Y.braids) for (const s of [1, -1]) {
-    const T = Y.braids, y0 = rowY(T.from), y1 = rowY(T.to), n = Math.round((y0 - y1) / 0.8), pts = []; let r = Math.hypot(h[0], h[2]) * 0.62;
+    const T = Y.braids, y0 = rowY(T.from), y1 = rowY(T.to), n = Math.round((y0 - y1) / 0.8), pts = [], root = path(T.a0 * RAD * s, y0).at(-1).p; let r = Math.hypot(root[0] - axis[0], root[2] - axis[1]) + Y.volume * 0.9;
     for (let i = 0; i <= n; i++) {
-      const t = i / n, y = mix(y0, y1, t), a = mix(T.a0, T.a1, smooth(t * 1.3)) * RAD * s, fat = T.r * (1 - 0.35 * t), rest = out(a, y) + fat * 0.9; r = i ? Math.max(r - 0.35, rest) : Math.max(r, rest);
-      const end = t > 0.88 ? rgb(TUNING.voxel.hair.tie) : null; pts.push({ p: [axis[0] + Math.cos(a) * r, y, axis[1] + Math.sin(a) * r], r: end ? fat * 0.8 : fat, ink: t > 0.94 ? null : end, a });
+      const t = i / n, y = mix(y0 + 1.5, y1, t), a = mix(Math.abs(Math.atan2(root[2] - axis[1], root[0] - axis[0])) / RAD, T.a1, smooth((t - 0.12) * 1.3)) * RAD * s, fat = T.r * (1 - 0.35 * t) * (i ? 1 : 0.8), rest = out(a, y) + fat * 0.9; r = i ? Math.max(r - 0.2, rest) : r;
+      const end = t > 0.88 || i === 2 || i === 3 ? rgb(TUNING.voxel.hair.tie) : null; pts.push({ p: [axis[0] + Math.cos(a) * r, y, axis[1] + Math.sin(a) * r], r: end ? fat * (i < 4 ? 0.98 : 0.82) : fat, ink: t > 0.94 ? null : end, a });
     }
+    for (let k = 0; k < 3; k++) { const q = pts.map((v) => v.p); pts.forEach((v, i) => { if (i && i < pts.length - 1) v.p = v.p.map((w, d) => (d === 1 ? w : (q[i - 1][d] + 2 * w + q[i + 1][d]) / 4)); }); } // sin quiebres en el hombro
     pts.at(-1).r = 0.75 * T.r; const p = pts.at(-1); pts.push({ p: [p.p[0], p.p[1] - 1.1, p.p[2]], r: 0.15, ink: null });
     rope(pts, mix(T.a0, T.a1, 0.5) * RAD * s, s > 0 ? 1 : 2, T.plait);
   }
@@ -147,5 +151,7 @@ export function sculptHair({ profile, skull, chin, crown, cover, joints: J, B, b
   }
   // qué puntos del cráneo quedan tapados del todo: esas caras no se dibujan (`voxel.js`)
   const hides = (p) => { const a = Math.atan2(p[2] - axis[1], p[0] - axis[0]) / RAD; return Y.volume > 0.65 && !cover(p[1]) && [-20, 0, 20].every((d) => p[1] > rowY(Math.min(1, curve(Y.ends, Math.abs(((a + d + 540) % 360) - 180))) - K.hideUp)); };
-  return { ...G.mesh(), hides };
+  // y, donde el cráneo es más cuadrado que su óvalo (la nuca, contra el cuello), lo que asoma es pelo y no piel
+  const under = mul(ink, K.shade * 0.6), tint = (p) => (Y.under && p[0] < axis[0] && p[1] > rowY(curve(Y.under, Math.abs(Math.atan2(p[2] - axis[1], p[0] - axis[0])) / RAD)) ? under : null);
+  return { ...G.mesh(), hides, tint };
 }

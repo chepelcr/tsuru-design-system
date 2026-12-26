@@ -461,7 +461,7 @@ function carve(profile, headOnly) {
     return sculptHair({ profile, skull: { c: lo.map((v, k) => (v + hi[k]) / 2), h: lo.map((v, k) => (hi[k] - v) / 2) }, chin: lo[1], crown: hi[1], cover, joints, B, body, exp: TUNING.voxel.round.shape.head.exp });
   };
   // el cráneo que el pelo tapa no se dibuja
-  const underHair = (hair) => { if (!hair) return headMesh; const I = headMesh.indices, P3 = headMesh.positions, keep = [], hid = new Uint8Array(P3.length / 3); for (let v = 0; v < hid.length; v++) hid[v] = hair.hides([P3[v * 3], P3[v * 3 + 1], P3[v * 3 + 2]]) ? 1 : 0; for (let i = 0; i < I.length; i += 3) if (!(hid[I[i]] && hid[I[i + 1]] && hid[I[i + 2]])) keep.push(I[i], I[i + 1], I[i + 2]); return compact({ ...headMesh, indices: keep }); };
+  const underHair = (hair) => { if (!hair) return headMesh; const I = headMesh.indices, P3 = headMesh.positions, keep = [], hid = new Uint8Array(P3.length / 3); for (let v = 0; v < hid.length; v++) hid[v] = hair.hides([P3[v * 3], P3[v * 3 + 1], P3[v * 3 + 2]]) ? 1 : 0; for (let i = 0; i < I.length; i += 3) if (!(hid[I[i]] && hid[I[i + 1]] && hid[I[i + 2]])) keep.push(I[i], I[i + 1], I[i + 2]); for (let v = 0; v < hid.length; v++) { const c = hair.tint([P3[v * 3], P3[v * 3 + 1], P3[v * 3 + 2]]); if (c) headMesh.colors.set(c, v * 3); } return compact({ ...headMesh, indices: keep }); };
   if (headOnly) { const J = new Array(BONES.length).fill([0, 0, 0]), hair = hairOn(J, []); return hair ? merge(underHair(hair), hair) : headMesh; }
   const mid = (b, k) => (box[b][k] + box[b][k + 1] + 1) / 2;
   const top = (b) => box[b][4];
