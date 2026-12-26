@@ -23,7 +23,7 @@ export const curve = (pts, t) => { if (t <= pts[0][0]) return pts[0][1]; for (le
 export const buildOf = (profile) => { const w = clamp(profile?.weight || 0, -2, 2) / 2; return { fat: Math.max(0, w), thin: Math.max(0, -w) }; };
 
 /** Dónde está cada cosa del torso, y lo que la panza lo empuja: también lo usa lo que cuelga encima (el bolso, la bufanda). */
-export function belly(t, { fat, thin }) { return fat * K.belly.cells * bump(t, K.belly.at, K.belly.spread) - thin * K.belly.thin * bump(t, 0.7, 0.4); }
+export function belly(t, { fat }) { return fat * K.belly.cells * bump(t, K.belly.at, K.belly.spread); }
 
 /** Una malla que se va armando por puntos soldados: la normal es la del punto, y cada color lleva su propio vértice. */
 export function sculptor() {
@@ -122,11 +122,11 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
     for (const seg of ["lowerArm", "hand"]) J[B[seg + s]][2] -= k * K.arm.tuckCells * 0.6;
   }
 
-  // ——— EL TORSO ———
+  // ——— EL TORSO: del pecho a la cadera baja parejo; en cuadritos, una cintura que se mete medio cuadrito se ve como un hueco ———
   const T = K.torso, half = torso.length ? Math.max(...torso.map((q) => (q.x1 - q.x0 + 1) / 2)) : 6;
   tube("torso", torso, {
     exp: T.exp, cap: T.capCells, floor: 0.35,
-    shape: (t) => ({ k: [curve(T.width, t) * (1 - thin * 0.05 * bump(t, 0.62, 0.35) + fat * T.fatK * bump(t, 0.68, 0.42)), curve(T.depth, t)], front: belly(t, build) + T.chest * bump(t, 0.27, 0.24), back: -T.lumbar * bump(t, 0.62, 0.3) * (1 - fat) + fat * 0.3 * bump(t, 0.4, 0.4) }),
+    shape: (t) => ({ k: [curve(T.width, t) * (1 + fat * T.fatK * bump(t, 0.68, 0.42)), curve(T.depth, t)], front: belly(t, build) + T.chest * bump(t, 0.27, 0.24), back: fat * 0.3 * bump(t, 0.4, 0.4) }),
     bones: (p, t) => {
       const lat = Math.abs(p[2]) / half, sh = smooth((lat - 0.5) / 0.4) * smooth((0.34 - t) / 0.3); if (sh > 0.02) return [B.chest, p[2] > 0 ? B.clavicleR : B.clavicleL, 0.75 * sh];
       if (t > 0.86) return [B.spine, B.hips, 0.45 * smooth((t - 0.86) / 0.14)];
@@ -152,7 +152,7 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
     const arm = rowsOf(`arm${s}`).filter((q) => P(0, 0, q.r)[1] > j("hand")[1] + 0.01), A = K.arm;
     if (arm.length) {
       const top = j("upperArm")[1], elbow = j("lowerArm")[1], wrist = j("hand")[1], Y = (r) => P(0, 0, r)[1], rows = arm.filter((q) => Y(q.r) <= top + 0.01), big = 1 + A.fatK * fat - A.thinK * thin, long = Y(rows[0].r) - wrist;
-      tube(`arm${s}`, rows, { exp: 2.15, nx: 3, ny: 3, lining: isSkin(`arm${s}`, rows.at(-1).r) ? 0 : 0.08, cap: A.half * big * curve(A.cloth, 0), shape: (t, m, skin) => { const y = Y(rows[0].r) - t * long, q = y > elbow ? 1 - (y - elbow) / (top - elbow) : 1 + (elbow - y) / (elbow - wrist), h = A.half * big * curve(skin ? A.skin : A.cloth, q), loose = skin ? 0 : Math.max(0, Math.min(1.2, Math.max(m[2], m[3]) - 1)) * 0.5; return { k: [(h + loose) / m[2], (h + loose) / m[3]], side: (sign > 0 ? 1 : -1) * A.tuckCells * mix(1, 0.6, smooth(q)) }; },
+      tube(`arm${s}`, rows, { exp: 2.15, nx: 3, ny: 3, cap: A.half * big * curve(A.cloth, 0), shape: (t, m, skin) => { const y = Y(rows[0].r) - t * long, q = y > elbow ? 1 - (y - elbow) / (top - elbow) : 1 + (elbow - y) / (elbow - wrist), h = A.half * big * curve(skin ? A.skin : A.cloth, q), loose = skin ? 0 : Math.max(0, Math.min(1.2, Math.max(m[2], m[3]) - 1)) * 0.5; return { k: [(h + loose) / m[2], (h + loose) / m[3]], side: (sign > 0 ? 1 : -1) * A.tuckCells * mix(1, 0.6, smooth(q)) }; },
         bones: (p) => { const y = p[1]; if (y > top - 0.4) return [b("upperArm"), b("clavicle"), 0.12 * smooth((y - top + 0.4) / 1.4)]; if (y > (elbow + wrist) / 2) return [b("upperArm"), b("lowerArm"), bend(y, elbow, K.bandCells)]; return [b("lowerArm"), b("hand"), bend(y, wrist, 0.8)]; } });
       hand(s, sign, isSkin(`arm${s}`, rowsOf(`arm${s}`).at(-1).r) ? skinInk : ink(`arm${s}`, rowsOf(`arm${s}`).at(-1).x0, rowsOf(`arm${s}`).at(-1).y1, rowsOf(`arm${s}`).at(-1).r, 2), 1 + 0.16 * fat - 0.06 * thin);
     }
@@ -161,7 +161,7 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
   // ——— LA FALDA: cuelga de la cadera y las piernas la empujan al andar ———
   if (skirt.length) {
     const S = K.skirt;
-    tube("skirt", skirt, { exp: S.exp, lining: 0.05, shape: (t) => ({ k: [1 + 0.04 * fat, 1], front: belly(1, build) * (1 - 0.6 * t), back: (0.4 + 0.6 * fat) * bump(t, 0.25, 0.4) }), bones: (p, t) => [B.hips, p[2] > 0 ? B.thighR : B.thighL, mix(S.follow, S.lap, smooth((p[0] - J[B.hips][0] + 1) / 3)) * smooth(t * 1.4) * mix(0.55, 1, smooth(Math.abs(p[2]) / 3))] });
+    tube("skirt", skirt, { exp: S.exp, shape: (t) => ({ k: [1 + 0.04 * fat, 1], front: belly(1, build) * (1 - 0.6 * t), back: (0.4 + 0.6 * fat) * bump(t, 0.25, 0.4) }), bones: (p, t) => [B.hips, p[2] > 0 ? B.thighR : B.thighL, mix(S.follow, S.lap, smooth((p[0] - J[B.hips][0] + 1) / 3)) * smooth(t * 1.4) * mix(0.55, 1, smooth(Math.abs(p[2]) / 3))] });
   }
 
   /** LA MANO: palma, cuatro dedos de dos falanges y el pulgar, colgando de la muñeca con la palma hacia el cuerpo. */
@@ -191,18 +191,11 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
     J[B[`indexTip${s}`]] = at(K.hand.fingers[0][0], root + K.hand.fingers[0][1] * 0.5, 0); J[B[`fingersTip${s}`]] = at(K.hand.fingers[2][0], root + K.hand.fingers[2][1] * 0.5, 0); J[B[`thumb${s}`]] = at(...TH.from);
   }
 
-  /** Una bolita de piel (un dedo del pie). */
-  function blob([x, y, z], rx, ry, rz, bone) {
-    const n = 6, up = G.point([x, y + ry, z], bone), down = G.point([x, y - ry, z], bone);
-    const ring = (h) => Array.from({ length: n }, (_, i) => { const a = i / n * Math.PI * 2, c = Math.sqrt(1 - h * h); return G.point([x + Math.cos(a) * rx * c, y + h * ry, z - Math.sin(a) * rz * c], bone); }), A = ring(0.5), C = ring(-0.4);
-    for (let i = 0; i < n; i++) { const e = (i + 1) % n; G.face([up, A[i], A[e]], skinInk); G.face([A[i], C[i], C[e], A[e]], skinInk); G.face([down, C[e], C[i]], skinInk); }
-  }
-
-  /** EL ZAPATO, a lo largo: talón, empeine y una puntera redonda que se dobla con los dedos del pie. */
+  /** EL ZAPATO, a lo largo: talón, empeine y una puntera cuadrada que se dobla con los dedos del pie. */
   function shoe(s, sign) {
     const rows = rowsOf(`shoe${s}`); if (!rows.length) { J[B[`toe${s}`]] = [...J[B[`foot${s}`]]]; return; }
     const F = K.shoe, kind = profile.shoes?.id, thong = kind === "flipflops", open = thong || kind === "sandals", id = `leg${s}`, x0 = Math.min(...rows.map((q) => q.x0)), x1 = Math.max(...rows.map((q) => q.x1)), y0 = Math.min(...rows.map((q) => q.y0)), y1 = Math.max(...rows.map((q) => q.y1)), r0 = rows[0].r, r1 = rows.at(-1).r, high = r1 - r0 + 1;
-    const nx = 6, ny = 3, O = outline(nx, ny, 2.6, 7), len = y1 - y0 + 1 + F.heel + F.ahead, foot = B[`foot${s}`], toe = B[`toe${s}`], cuts = [...F.cuts, ...(F.more[profile.shoes?.id] || [])].sort((a, b) => a - b), N = cuts.length - 1, cz = mix((x0 + x1 + 1) / 2, W / 2 - J[foot][2], open ? 1 : 0.6), hz = (x1 - x0 + 1) / 2 * (open ? F.bareWideK : 1), wide = (1 + 0.06 * fat - 0.08 * thin);
+    const nx = 6, ny = 3, O = outline(nx, ny, F.exp, 7), len = y1 - y0 + 1 + F.heel + F.ahead, foot = B[`foot${s}`], toe = B[`toe${s}`], cuts = [...F.cuts, ...(F.more[profile.shoes?.id] || [])].sort((a, b) => a - b), N = cuts.length - 1, cz = mix((x0 + x1 + 1) / 2, W / 2 - J[foot][2], open ? 1 : 0.6), hz = (x1 - x0 + 1) / 2 * (open ? F.bareWideK : 1), wide = (1 + 0.06 * fat - 0.08 * thin);
     const ball = P(0, y0 - F.heel + len * F.ballAt, 0)[0]; J[toe] = [ball, 0.5, J[foot][2]];
     const ankleQ = (J[foot][0] - P(0, y0 - F.heel, 0)[0]) / len;
     let last = null, prev = 0;
@@ -232,21 +225,9 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
       if (i === 0 || i === N) { const g = [0, 1, 2].map((e) => R.reduce((a, p) => a + G.pts[p].p[e], 0) / M); g[0] += i ? 0.28 : -0.14; const c0 = G.point(g, i ? toe : foot); for (let e = 0; e < M; e++) { const h = (e + 1) % M; G.face(i ? [R[e], c0, R[h]] : [R[e], R[h], c0], tint(e, q)); } }
       last = R; prev = q;
     }
-    if (!open) return;
-    // LOS DEDOS, del gordo al chiquito; con la tira de por medio, el gordo va aparte
-    const T = F.thong, wT = (curve(F.inner, 0.8) + curve(F.outer, 0.8)) / 2 * hz * wide, tight = thong ? 1 - T.gap / 2 : 1; let at = 1, split = 0;
-    F.toes.forEach(([r0k, q], i) => { const r = r0k * tight; at -= r; blob(P(cz + sign * at * wT, y0 - F.heel + len * q, r1 + 1 - F.bare.at(-1)[1] * high - r * wT * 0.6), r * wT * 1.7, r * wT * 0.95, r * wT * 0.98, toe); at -= r; if (!i && thong) { split = at - T.gap / 2; at -= T.gap; } });
-    if (thong) for (const e of [1, -1]) { // la V: del hueco del dedo gordo a los dos lados del pie
-      let A = null; const n = 5, from = split * sign;
-      for (let i = 0; i <= n; i++) {
-        const t = i / n, u = mix(from, e * 0.97, t ** 0.8), q = mix(T.postQ, T.sideQ, t), v = (1 - Math.min(1, Math.abs(u)) ** 2.6) ** (1 / 2.6);
-        const C = [spot(u, v, q - T.wideQ, 1, T.liftCells * 0.2), spot(u, v, q, 1, T.liftCells * (i ? 1.6 : 2.4)), spot(u, v, q + T.wideQ, 1, T.liftCells * 0.2)];
-        if (A) for (const k of [0, 1]) G.face([A[k], C[k], C[k + 1], A[k + 1]], main), G.face([A[k], A[k + 1], C[k + 1], C[k]], main);
-        A = C;
-      }
-    }
+    // (los dedos y la V de la sandalia van pintados en los cuadritos: `voxel.js → toesOf`)
   }
-  
+
   return G.mesh();
 }
 

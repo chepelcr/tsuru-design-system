@@ -35,7 +35,7 @@ export function sculptHat({ id, hex, skull, exp, bone }) {
     return G.mesh();
   }
   let tip = [c[0], top, c[2]];
-  const inner = ring((q) => around(q.a, q.y + 0.5, 0.2)), first = ring((q) => q.p); band(inner, first, shade(ink, -0.5)); // el grueso de la orilla, visto desde abajo
+  const inner = ring((q) => around(q.a, q.y + 0.5, 0.2)), first = ring((q) => q.p); band(inner, first, shade(Q.shape === "crown" && Q.band ? rgb(Q.band) : ink, -0.18)); // el grueso de la orilla, visto desde abajo
 
   if (Q.shape === "dome") { // LA GORRA: casquete de gajos, con su botón y su visera
     const M = 7, high = top + Q.ease + Q.rise; let last = first;

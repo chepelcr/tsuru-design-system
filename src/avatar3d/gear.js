@@ -87,7 +87,7 @@ export function phonesOn(skull) {
 export const wears = (p, id) => !!(p.wear?.includes(id) || p.accessories?.some((a) => a.id === id));
 
 /** Lo que va ANTES del pelo, porque el pelo cae encima: la bufanda. Y lo que va DESPUÉS, encima de él. */
-export function sculptGear({ profile, body, head = null, hair = null, skull, joints: J, B, phase }) {
+export function sculptGear({ profile, body, head = null, hair = null, hat = null, loose = false, skull, joints: J, B, phase }) {
   const Q = parts(), { G } = Q, acc = (id) => profile.accessories?.find((a) => a.id === id), core = new Set(["chest", "spine", "hips", "neck", "clavicleR", "clavicleL"].map((b) => B[b]));
   const skin = shell([body], core), axis = [J[B.spine][0], 0, 0], top = J[B.neck][1], low = J[B.hips][1];
   /** El cuerpo hacia `a` (0 al frente, 90 a su derecha) a la altura `y`, despegado `lift`. */
@@ -140,7 +140,7 @@ export function sculptGear({ profile, body, head = null, hair = null, skull, joi
   if (bag) {
     const ink = rgb(pieceColor("bag", bag)), dark = shade(ink, -0.25), strap = shade(ink, -0.4), gold = rgb("#e2b33c");
     if (bag.id === "backpack") {
-      const M = K.backpack, y = packTop(J, B) - M.high, back = [-1, 0, 1].reduce((v, k) => { const h = skin([axis[0], y + k * M.high * 0.6, 0], [-1, 0, 0]); return v + (h ? h.p[0] : -3) / 3; }, 0), gap = hair && TUNING.voxel.hair.styles[profile.hair.style]?.loose ? M.hairGap : M.gap, o = [back - gap - M.deep, y, 0], b = [B.chest, B.spine, 0.2], A = [[0, 0, 1], [0, 1, 0], [-1, 0, 0]];
+      const M = K.backpack, y = packTop(J, B) - M.high, back = [-1, 0, 1].reduce((v, k) => { const h = skin([axis[0], y + k * M.high * 0.6, 0], [-1, 0, 0]); return v + (h ? h.p[0] : -3) / 3; }, 0), gap = loose ? M.hairGap : M.gap, o = [back - gap - M.deep, y, 0], b = [B.chest, B.spine, 0.2], A = [[0, 0, 1], [0, 1, 0], [-1, 0, 0]];
       Q.lump(o, A, [M.wide, M.high, M.deep], b, (u, v, w) => (v > 0.42 ? dark : Math.abs(v - 0.42) < 0.12 ? strap : ink), { exp: 3.4, n: 20, m: 12, grow: (v) => 1 - 0.1 * smooth((v - 0.2) / 0.8) });
       Q.lump(add(o, [-M.deep * 0.92, -M.high * 0.36, 0]), A, [M.wide * 0.7, M.high * 0.42, M.deep * 0.42], b, (u, v) => (v > 0.45 ? strap : dark), { exp: 3.4 });
       Q.ball(add(o, [-M.deep * 0.99, M.high * 0.36, 0]), 0.42, b, gold);
@@ -161,7 +161,13 @@ export function sculptGear({ profile, body, head = null, hair = null, skull, joi
         Q.along([[-0.9, 1], [-1, 0.45], [-1, 0.14], [-0.82, 0], [0, 0], [0.82, 0], [1, 0.14], [1, 0.45], [0.9, 1]].map(([u, v]) => ({ p: add(add(bar, x, u * side), [0, -1, 0], v * M.handle), n: out, bones: b })), { w: r, t: r, ink: strap });
       } else {
         const a = M.at * RAD, y = low + M.y, h = place(a, y, M.deep + 0.15), side = [-Math.sin(a), 0, Math.cos(a)], A = [side, [0, 1, 0], h.n || [0, 0, -1]], b = [B.hips, B.spine, 0.35];
-        const ring = loop([axis[0], top - 0.7, M.from], [axis[0] + (M.ahead || 0), y + M.high * 0.6, M.to], M.lift, 40); Q.along(ring, { w: M.strapHalf, t: 0.16, ink: strap, flat: true, closed: true });
+        // cuelga POR FUERA de todo lo que tiene detrás —la cadera, el muslo, la panza—: su espalda toca lo que más sale, no el centro
+        const near = shell([body], new Set([...core, B.thighR, B.thighL])), dot = (p) => p[0] * A[2][0] + p[2] * A[2][2]; let out = -99;
+        for (const u of [-0.85, -0.4, 0, 0.4, 0.85]) for (const v of [-0.85, -0.3, 0.3, 0.85]) { const q = near(add([axis[0], y + v * M.high, 0], side, u * M.wide), A[2]); if (q) out = Math.max(out, dot(q.p)); }
+        if (out > -99) h.p = add(h.p, A[2], Math.max(0, out + M.deep + 0.15 - dot(h.p)));
+        // la correa pasa por donde hay hombro y por donde hay cadera, también en alguien delgado
+        const half = (yy) => { const q = skin([axis[0], yy, 0], [0, 0, Math.sign(M.from) || -1]); return q ? Math.abs(q.p[2]) : 9; }, fit = (z, yy, edge) => Math.sign(z) * Math.min(Math.abs(z), half(yy) - edge);
+        const ring = loop([axis[0], top - 0.7, fit(M.from, top - 1.6, 0.9)], [axis[0] + (M.ahead || 0), y + M.high * 0.6, bag.id === "tote" ? fit(M.to, low + 1, 0.3) : M.to], M.lift, 40); Q.along(ring, { w: M.strapHalf, t: 0.16, ink: strap, flat: true, closed: true });
         Q.lump(h.p, A, [M.wide, M.high, M.deep], b, (u, v, w) => (bag.id === "crossbody" ? (v > 0.02 && w > -0.2 ? dark : ink) : v > 0.78 ? dark : ink), { exp: 3.6, n: 16, m: 8, grow: bag.id === "tote" ? (v) => 0.92 + 0.08 * v : null });
         if (bag.id === "crossbody") Q.ball(add(h.p, A[2], M.deep), 0.42, b, gold);
         else for (const [u, v, r, hex] of [[-0.5, 0.2, 1, "#5d9c45"], [0.6, -0.3, 0.85, "#3f7a35"]]) Q.lump(add(add(add(h.p, A[2], M.deep * 0.98), side, u), [0, 1, 0], v), A, [r * 0.62, r, 0.16], b, rgb(hex), { exp: 2, n: 8, m: 4 });
@@ -179,14 +185,14 @@ export function sculptGear({ profile, body, head = null, hair = null, skull, joi
     for (let i = 0; i < N; i++) { const g0 = i / N * TAU, g1 = (i + 1) / N * TAU, u = i % 2 ? 1 : -1, v = H - D.hoop; Q.along([0, 0.5, 1].map((t) => ({ p: rim(mix(g0, g1, t), mix(u, -u, t) * v), n: unit(sub(rim(mix(g0, g1, t), 0), o)), bones: b })), { w: 0.17, t: 0.17, ink: cord, sides: 4 }); }
     const ring = loop([axis[0], top - 0.7, D.from], [axis[0] + 1, y + H, D.to], 0.3, 64); Q.along(ring, { w: 0.6, t: 0.2, ink: cord, flat: true, closed: true });
   }
-  // ——— LOS AUDÍFONOS: el arco sobre la cabeza, apretando el pelo, y una copa redonda en cada oreja ———
+  // ——— LOS AUDÍFONOS: el arco pegado a la cabeza y al pelo hasta la bisagra, que entra en la copa; y una copa redonda en cada oreja ———
   if (wears(profile, "headphones") && skull) {
-    const H = K.headphones, I = wearArt("headphones")?.inks || {}, ink = (k, d) => rgb(I[k] || d), black = ink("shell", "#15161b"), shine = ink("shine", "#4a4d58"), pad = ink("pad", "#b9b4ae"), ring = ink("ring", "#8d909b"), P = phonesOn(skull), b = [B.head], hug = shell([head, hair], new Set([B.head, B.hairR, B.hairL, B.hairB]));
+    const H = K.headphones, I = wearArt("headphones")?.inks || {}, ink = (k, d) => rgb(I[k] || d), black = ink("shell", "#15161b"), shine = ink("shine", "#4a4d58"), pad = ink("pad", "#b9b4ae"), ring = ink("ring", "#8d909b"), P = phonesOn(skull), b = [B.head], hug = shell([head, hair, hat].filter(Boolean), new Set([B.head, B.hairR, B.hairL, B.hairB]));
     const cupZ = {}; for (const s of [1, -1]) { const z = Math.max(...[[0, 0], [1.2, 0], [-1.2, 0], [0, 1.4], [0, -1.4]].map(([dx, dy]) => { const h = hug([P.x + dx, P.y + dy, 0], [0, 0, s]); return h ? h.far : 0; })), cz = Math.min(z, skull.h[2] + H.maxOut); cupZ[s] = cz;
       const o = [P.x, P.y, s * cz], ax = [0, 0, s], r = H.cup.r; Q.drum(o, ax, [[-0.9, r * 0.8, pad], [-0.1, r * 1.02, pad], [H.cup.pad, r, black], [H.cup.pad + 0.15, r * 1.06, black], [H.cup.deep, r * 1.02, black], [H.cup.deep + 0.35, r * 0.84, ring], [H.cup.deep + 0.42, r * 0.62, black], [H.cup.deep + 0.3, r * 0.56, black]], b, [pad, shine], 18); }
     const c = [P.x, P.y + 1, 0], n = 22, arc = Array.from({ length: n + 1 }, (_, i) => { const g = Math.PI * i / n, d = [0, Math.sin(g), Math.cos(g)], h = hug(c, d); return { r: h ? h.far : 6, g, d }; });
-    for (let k = 0; k < 3; k++) { const R = arc.map((q) => q.r); arc.forEach((q, i) => { q.r = Math.max(q.r, ((R[i - 1] ?? R[i]) + (R[i + 1] ?? R[i])) / 2); }); }
-    arc.forEach((q, i) => { const e = Math.abs(Math.cos(q.g)), s = Math.cos(q.g) > 0 ? 1 : -1; q.r += H.band.out; if (e > 0.8) q.r = mix(q.r, (cupZ[s] + H.cup.pad + 0.7) / e, smooth((e - 0.8) / 0.18)); });
+    for (let k = 0; k < H.band.smooth; k++) { const R = arc.map((q) => q.r); arc.forEach((q, i) => { q.r = Math.max(q.r, ((R[i - 1] ?? R[i]) + (R[i + 1] ?? R[i])) / 2); }); }
+    arc.forEach((q, i) => { const e = Math.abs(Math.cos(q.g)), s = Math.cos(q.g) > 0 ? 1 : -1; q.r += H.band.out; if (e > 0.8) q.r = mix(q.r, (cupZ[s] + H.cup.pad * 0.6) / e, smooth((e - 0.86) / 0.12)); });
     const line = arc.map((q) => ({ p: add(c, q.d, q.r), n: q.d, bones: b, w: mix(H.band.half * 0.6, H.band.half, smooth(Math.sin(q.g) * 1.6)), ink: Math.abs(q.g - Math.PI / 2) < 0.5 ? shine : black })); Q.along(line, { t: H.band.thick, w: H.band.half, ink: black, sides: 8 });
   }
   return G.pts.length ? { ...G.mesh(), ...(drumTop ? { drum: drumTop } : {}) } : null;

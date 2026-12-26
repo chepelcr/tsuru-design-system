@@ -17,7 +17,7 @@ export function rgb(hex) {
  * (entre huesos distintos sí, porque al animarse se separan). `toFrame` lleva un punto de la rejilla (x, y,
  * fila) al marco del avatar, y la vuelta de cada cara se decide ahí, con su normal: CCW vista desde afuera.
  */
-export function greedy(owner, bone, W, H, at, faceColor, toFrame, withGroups = false, { cut = 0, over = 0 } = {}) {
+export function greedy(owner, bone, W, H, at, faceColor, toFrame, withGroups = false, { cut = 0, over = 0, tight = null } = {}) {
   // `W` es el ancho de una rejilla cúbica en planta (W × W × H) o las tres medidas [ancho, fondo, alto]
   const dims = Array.isArray(W) ? W : [W, W, H];
   const P = [], Nn = [], C = [], S = [], I = [], Gv = [];
@@ -53,7 +53,7 @@ export function greedy(owner, bone, W, H, at, faceColor, toFrame, withGroups = f
         if (get(n[0], n[1], n[2]) === b) continue;
         const gi = owner[at(q[0], q[1], q[2])];
         const col = faceColor(gi, q[0], q[1], q[2], D.view);
-        const k = withGroups ? `${b}|${gi}|${col[0]}|${col[1]}|${col[2]}` : `${b}|${col[0]}|${col[1]}|${col[2]}`;
+        const k = withGroups ? `${b}|${gi}|${tight?.(gi, q[2]) ? 1 : 0}|${col[0]}|${col[1]}|${col[2]}` : `${b}|${col[0]}|${col[1]}|${col[2]}`;
         let id = colorKey.get(k);
         if (id === undefined) { id = keys.push({ b, col, g: gi }) - 1; colorKey.set(k, id); }
         mask[j * du + i] = id;
@@ -62,16 +62,18 @@ export function greedy(owner, bone, W, H, at, faceColor, toFrame, withGroups = f
       for (let j = 0; j < dv; j++) for (let i = 0; i < du;) {
         const id = mask[j * du + i];
         if (id < 0) { i++; continue; }
+        // `tight`: lo que se dobla para todos lados (el pelo que cuelga) no junta más que un cuadrito
+        const own = tight?.(keys[id].g, a === 2 ? s : u === 2 ? i : j), U = stopU || own, V = stopV || own, by = cut || 2;
         let w = 1;
-        while (i + w < du && !(stopU && (i + w) % cut === 0) && mask[j * du + i + w] === id) w++;
+        while (i + w < du && !(U && (i + w) % by === 0) && mask[j * du + i + w] === id) w++;
         let h = 1;
-        grow: while (j + h < dv && !(stopV && (j + h) % cut === 0)) {
+        grow: while (j + h < dv && !(V && (j + h) % by === 0)) {
           for (let k = 0; k < w; k++) if (mask[(j + h) * du + i + k] !== id) break grow;
           h++;
         }
         for (let y = 0; y < h; y++) for (let k = 0; k < w; k++) mask[(j + y) * du + i + k] = -1;
         const corner = (ii, jj) => { const p = [0, 0, 0]; p[a] = plane; p[u] = ii; p[v] = jj; return toFrame(p[0], p[1], p[2]); };
-        const c = [corner(i - over, j - over), corner(i + w + over, j - over), corner(i + w + over, j + h + over), corner(i - over, j + h + over)];
+        const o = own ? over * 3 : over, c = [corner(i - o, j - o), corner(i + w + o, j - o), corner(i + w + o, j + h + o), corner(i - o, j + h + o)];
         // CCW vista desde afuera: si el producto vectorial no apunta como la normal, se invierte la vuelta
         const e1 = [c[1][0] - c[0][0], c[1][1] - c[0][1], c[1][2] - c[0][2]];
         const e2 = [c[2][0] - c[0][0], c[2][1] - c[0][1], c[2][2] - c[0][2]];
