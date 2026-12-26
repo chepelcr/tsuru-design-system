@@ -187,15 +187,19 @@
         "half": 1.2,
         "shoulderDrop": 1.1,
         "tuckCells": 0.45,
+        "sleeveCells": 0.25,
         "fatK": 0.36,
         "thinK": 0.22,
         "cloth": [[0, 1.2], [0.5, 1.1], [1, 1.04], [2, 1.0]],
-        "skin": [[0, 1.06], [0.45, 0.98], [1, 0.82], [1.35, 0.88], [2, 0.64]]
+        "skin": [[0, 1.06], [0.45, 0.98], [1, 0.88], [2, 0.88]]
       },
-      "skirt": {"exp": 2.3, "midCells": 3, "longCells": 4, "trainCells": 2.4, "sway": 0.22, "loose": 0.6, "lapK": 0.46, "sitFrom": 0.5, "kneeCells": 2.3},
+      "skirt": {"exp": 2.3, "midCells": 3, "longCells": 4, "trainCells": 2.4, "sway": 0.22, "swayMax": 0.14, "lapK": 0.46, "sitFrom": 0.5, "kneeCells": 2.3, "wrapCells": 0.8, "kickMax": 0.7, "kneeMaxCells": 2, "kneeRoomCells": 0.4, "liftRoomK": 0.4, "pushMax": 0.9, "pushGapCells": 0.6, "pushFromCells": 1.5},
       "hand": {
         "k": 1.12,
-        "turnDeg": 32,
+        "turnDeg": 0,
+        "thickCells": 1,
+        "wideCells": 2,
+        "fatK": 0.42,
         "grip": {
           "alongCells": 1.07,
           "thinBack": 0.45,
@@ -208,10 +212,10 @@
           "foldThick": [50, 85],
           "long": 1.3
         },
-        "wrist": [[-0.95, 0.35, 0.3], [-0.7, 0.6, 0.52], [-0.3, 0.74, 0.62]],
-        "palm": [[0.25, 0.8, 0.5], [0.9, 1.0, 0.5], [1.55, 1.0, 0.42]],
-        "fingers": [[0.74, 1.3, 0.25], [0.25, 1.45, 0.26], [-0.25, 1.35, 0.25], [-0.72, 1.05, 0.22]],
-        "thumb": {"from": [0.62, 0.45, -0.12], "dir": [0.66, 0.72, -0.22], "len": 1.15, "r": 0.3}
+        "wrist": [[-0.95, 0.9, 0.67], [-0.7, 0.9, 0.67], [-0.3, 0.9, 0.67]],
+        "palm": [[0.25, 0.9, 0.67], [0.9, 0.9, 0.67], [1.7, 0.9, 0.67]],
+        "fingerCells": 1.5, "fingerGapCells": 0.06, "tipK": 0.85,
+        "thumb": {"from": [0.8, 0.35, 0], "dir": [0.32, 0.95, 0], "len": 1.15, "r": 0.3}
       },
       "shoe": {
         "_note": "EL PIE, del talón (0) a la punta (1), en medios anchos del zapato dibujado: `outer` e `inner`, los bordes (parejos: es un bloque con las esquinas comidas, `exp`); `top` el alto del zapato y `bare` el del pie en sandalia. Los dedos van pintados (`voxel.pixels.toes`).",
@@ -390,7 +394,7 @@
       "spokeCells": 0.13,
       "hubCells": 0.55,
       "pushK": 0.9,
-      "pushGapCells": 0.45,
+      "kickMax": 0.7, "kneeMaxCells": 2, "kneeRoomCells": 0.4, "pushMax": 0.9, "pushGapCells": 0.6,
       "pushTubeCells": 0.32,
       "clearCells": 0.5
     },

@@ -9,6 +9,12 @@ const T = A.TUNING as any;
 const rows = (table: Record<string, any>) => Object.entries(table).filter(([k]) => !k.startsWith("_"));
 const directions: Direction[] = ["front", "right", "back", "left"];
 const base = DEFAULT_AVATAR;
+const posed = (m: any, pose: any) => { // every vertex where the pose leaves it, between its two bones
+  const { M: R, T: at } = A.boneMatrices(m.joints, pose) as any, out: number[][] = [];
+  const put = (b: number, v: number[]) => { const q = [0, 1, 2].map((k) => v[k] - m.joints[b][k]); return [0, 1, 2].map((k) => R[b][k * 3] * q[0] + R[b][k * 3 + 1] * q[1] + R[b][k * 3 + 2] * q[2] + at[b][k]); };
+  for (let i = 0; i < m.skin.length; i++) { const v = [...m.positions.slice(i * 3, i * 3 + 3)], w = m.blend[i] / 255, a = put(m.skin[i], v), b = w ? put(m.skin2[i], v) : a; out.push(a.map((x, k) => x * (1 - w) + b[k] * w)); }
+  return out;
+};
 const looks: [string, AvatarProfile][] = [
   ["default", base],
   ...catalog.examples.map((e): [string, AvatarProfile] => [e.label, normalizeAvatar(e.profile)]),
@@ -75,7 +81,7 @@ describe("carving", () => {
   it("keeps the default person as it is", () => {
     const m = A.carveAvatar(base) as any;
     const hash = createHash("sha1").update(new Uint8Array(m.positions.buffer)).update(new Uint8Array(m.colors.buffer)).digest("hex");
-    expect(hash.slice(0, 12)).toMatchInlineSnapshot(`"5a29fa97e99e"`);
+    expect(hash.slice(0, 12)).toMatchInlineSnapshot(`"ffd97655d5ee"`);
   });
 
   it("plants the hands where it is asked to", () => {
@@ -90,12 +96,6 @@ describe("carving", () => {
 });
 
 describe("the body", () => {
-  const posed = (m: any, pose: any) => { // every vertex where the pose leaves it, between its two bones
-    const { R, T: at } = A.boneMatrices(m.joints, pose) as any, out: number[][] = [];
-    const put = (b: number, v: number[]) => { const q = [0, 1, 2].map((k) => v[k] - m.joints[b][k]); return [0, 1, 2].map((k) => R[b][k * 3] * q[0] + R[b][k * 3 + 1] * q[1] + R[b][k * 3 + 2] * q[2] + at[b][k]); };
-    for (let i = 0; i < m.skin.length; i++) { const v = [...m.positions.slice(i * 3, i * 3 + 3)], w = m.blend[i] / 255, a = put(m.skin[i], v), b = w ? put(m.skin2[i], v) : a; out.push(a.map((x, k) => x * (1 - w) + b[k] * w)); }
-    return out;
-  };
   const span = (m: any, bones: string[], axis: number) => { let lo = 1e9, hi = -1e9; for (let i = 0; i < m.skin.length; i++) if (bones.includes(A.BONES[m.skin[i]])) { lo = Math.min(lo, m.positions[i * 3 + axis]); hi = Math.max(hi, m.positions[i * 3 + axis]); } return hi - lo; };
 
   it("shows the build in the depth of the belly and in the limbs, not only in the width", () => {
@@ -375,8 +375,45 @@ describe("skirts", () => {
   it("hang while walking and go with the thighs only when sitting", () => {
     const B = A.BONES as string[], pose = A.restPose() as any, z = (b: string) => pose.rot[B.indexOf(b) * 3 + 2];
     pose.rot[B.indexOf("thighR") * 3 + 2] = 0.5; pose.rot[B.indexOf("thighL") * 3 + 2] = -0.5; A.drapeSkirt(pose);
-    expect(Math.abs(z("skirtR"))).toBeLessThan(0.15); expect(Math.abs(z("skirtL"))).toBeLessThan(0.15);
+    expect(Math.abs(z("skirtFore"))).toBeLessThan(0.15); expect(Math.abs(z("skirtAft"))).toBeLessThan(0.15);
     for (const s of ["R", "L"]) { pose.rot[B.indexOf("thigh" + s) * 3 + 2] = 1.5; pose.rot[B.indexOf("shin" + s) * 3 + 2] = -1.5; }
-    A.drapeSkirt(pose); expect(z("skirtR")).toBeCloseTo(1.5, 5); expect(z("skirtR") + z("skirtTipR")).toBeCloseTo(0, 5);
+    A.drapeSkirt(pose); expect(z("skirtFore")).toBeCloseTo(1.5, 5); expect(z("skirtFore") + z("skirtForeTip")).toBeCloseTo(0, 5);
+  });
+  it("are pushed by the shoe instead of letting it through, walking and running", () => {
+    const B = A.BONES as string[], cloth = ["skirtFore", "skirtForeTip", "skirtAft", "skirtAftTip"].map((b) => B.indexOf(b)), shoe = ["footR", "toeR", "footL", "toeL", "shinR", "shinL"].map((b) => B.indexOf(b)), worst: string[] = [];
+    for (const over of [{ dress: null, bottom: { id: "skirt" } }, ...catalog.slots.dress.map((d) => ({ top: null, bottom: null, dress: { id: d.id } }))]) {
+      const m = A.carveAvatar({ ...base, ...over } as any) as any, rig = { ...(A.rigOf(m) as any), cellM: 0.05 }, I = m.indices as Uint32Array, J = m.joints[B.indexOf("hips")], used = [...new Set(I)], floor = Math.min(...used.filter((v) => cloth.includes(m.skin[v])).map((v) => m.positions[v * 3 + 1])), hem = used.filter((v) => cloth.includes(m.skin[v]) && m.positions[v * 3 + 1] < floor + 0.1), feet = used.filter((v) => shoe.includes(m.skin[v])), tris: number[] = [];
+      for (let t = 0; t < I.length; t += 3) if (cloth.includes(m.skin[I[t]])) tris.push(t);
+      for (const speed of [1.3, 4.4]) for (let k = 0; k < 8; k++) {
+        const st = A.newGait() as any; for (let i = 0; i < 200; i++) A.advanceGait(st, speed / 60, 1 / 60, 0.48); st.phase = k / 8;
+        const p = posed(m, A.gaitPose(st, rig)), T3 = tris.map((t) => [p[I[t]], p[I[t + 1]], p[I[t + 2]]]).map((q) => ({ q, y0: Math.min(q[0][1], q[1][1], q[2][1]), y1: Math.max(q[0][1], q[1][1], q[2][1]), z0: Math.min(q[0][2], q[1][2], q[2][2]), z1: Math.max(q[0][2], q[1][2], q[2][2]) }));
+        let out = 0;
+        for (const v of feet) {
+          const [x, y, z] = p[v]; let lo = 1e9, hi = -1e9;
+          for (const { q: [a, b, c], y0, y1, z0, z1 } of T3) {
+            if (y < y0 || y > y1 || z < z0 || z > z1) continue;
+            const D = (b[1] - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (b[2] - a[2]); if (Math.abs(D) < 1e-6) continue;
+            const s = ((y - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (z - a[2])) / D, t = ((b[1] - a[1]) * (z - a[2]) - (y - a[1]) * (b[2] - a[2])) / D; if (s < 0 || t < 0 || s + t > 1) continue;
+            const h = a[0] + s * (b[0] - a[0]) + t * (c[0] - a[0]); lo = Math.min(lo, h); hi = Math.max(hi, h);
+          }
+          // (por debajo de la orilla de ese lado el zapato va libre: cuenta sólo donde hay tela que lo tape)
+          const over = (side: number) => { const h = hem.filter((e) => Math.sign(m.positions[e * 3] - J[0]) === side && Math.abs(m.positions[e * 3] - J[0]) > 3 && Math.abs(p[e][2] - z) < 2).map((e) => p[e][1]); return h.length > 0 && y > Math.max(...h) + 0.1; };
+          const e = hi - lo < 1 ? 0 : Math.max(over(1) ? x - hi : 0, over(-1) ? lo - x : 0); out = Math.max(out, e);
+        }
+        if (out > 0.25) worst.push(`${(over as any).dress?.id || "skirt"} ${speed} m/s fase ${k / 8}: ${out.toFixed(2)}`);
+      }
+    }
+    expect(worst).toEqual([]);
+  });
+});
+
+describe("bare arms", () => {
+  it("are as wide as the hand on every build, and a long sleeve stays wider", () => {
+    const B = A.BONES as string[], wide = (over: any, bones: string[]) => { const m = A.carveAvatar({ ...base, ...over } as any) as any, ids = bones.map((b) => B.indexOf(b)); return [0, 2].map((a) => { const v = [...m.skin].flatMap((b, i) => (ids.includes(b) ? [m.positions[i * 3 + a]] : [])); return Math.max(...v) - Math.min(...v); }); };
+    for (const weight of [-2, 0, 2]) {
+      const over = { weight, top: null, bottom: null, dress: { id: "midi" } }, arm = wide(over, ["lowerArmR"]), hand = wide(over, ["handR"]);
+      for (const k of [0, 1]) expect(arm[k], `contextura ${weight}`).toBeCloseTo(hand[k], 5);
+    }
+    expect(wide({ top: null, bottom: null, dress: { id: "long" } }, ["lowerArmR"])[1]).toBeGreaterThan(wide({ top: null, bottom: null, dress: { id: "midi" } }, ["lowerArmR"])[1]);
   });
 });

@@ -52,7 +52,7 @@ export function sculptor() {
 }
 
 /** El tamaño de la mano de esta persona, de su muñeca a sus nudillos: la de alguien robusto es más grande. */
-export const handK = (wrist, knuckles) => (wrist[1] - knuckles[1]) / (K.hand.palm.at(-1)[0] - 0.2);
+export const handK = (wrist, knuckles) => (wrist[1] - knuckles[1]) / K.hand.palm.at(-1)[0];
 
 /** El contorno de una sección: el borde de un cuadrado de `nx` × `ny` cuadritos llevado a una superelipse. Cada paso dice su cara. */
 function outline(nx, ny, exp, low = exp) {
@@ -69,6 +69,7 @@ function outline(nx, ny, exp, low = exp) {
  * cara)` el color de una celda y `isSkin(id, r)` si esa fila es piel. Mueve los hombros de `joints` a su sitio y agrega los de los huesos nuevos.
  */
 export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, lift = 0 }) {
+  const bare = []; // los brazos con el antebrazo descubierto
   let cuffed = false; // ¿lleva pantaloneta? (la canilla va más delgada, por dentro de la tela)
   const G = sculptor(), build = buildOf(profile), { fat, thin } = build, skinInk = rgb(profile.skin);
   const torso = rowsOf("torso"), hips = rowsOf("hips"), skirt = rowsOf("skirt"), neck = rowsOf("neck");
@@ -169,6 +170,7 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
       const top = j("upperArm")[1], elbow = j("lowerArm")[1], wrist = j("hand")[1], Y = (r) => P(0, 0, r)[1], rows = arm.filter((q) => Y(q.r) <= top + 0.01), big = 1 + A.fatK * fat - A.thinK * thin, long = Y(rows[0].r) - wrist;
       tube(`arm${s}`, rows, { exp: 2.15, nx: 3, ny: 3, cap: A.half * big * curve(A.cloth, 0), shape: (t, m, skin) => { const y = Y(rows[0].r) - t * long, q = y > elbow ? 1 - (y - elbow) / (top - elbow) : 1 + (elbow - y) / (elbow - wrist), h = A.half * big * curve(skin ? A.skin : A.cloth, q), loose = skin ? 0 : Math.max(0, Math.min(1.2, Math.max(m[2], m[3]) - 1)) * 0.5; return { k: [(h + loose) / m[2], (h + loose) / m[3]], side: (sign > 0 ? 1 : -1) * A.tuckCells * mix(1, 0.6, smooth(q)) }; },
         bones: (p) => { const y = p[1]; if (y > top - 0.4) return [b("upperArm"), b("clavicle"), 0.12 * smooth((y - top + 0.4) / 1.4)]; if (y > (elbow + wrist) / 2) return [b("upperArm"), b("lowerArm"), bend(y, elbow, K.bandCells)]; return [b("lowerArm"), b("hand"), bend(y, wrist, 0.8)]; } });
+      if (isSkin(`arm${s}`, arm.at(-1).r)) bare.push(s);
       hand(s, sign, isSkin(`arm${s}`, rowsOf(`arm${s}`).at(-1).r) ? skinInk : ink(`arm${s}`, rowsOf(`arm${s}`).at(-1).x0, rowsOf(`arm${s}`).at(-1).y1, rowsOf(`arm${s}`).at(-1).r, 2), 1 + 0.16 * fat - 0.06 * thin);
     }
     shoe(s, sign);
@@ -177,14 +179,14 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
   if (skirt.length) {
     const S = K.skirt;
     const long = J[B.shinR][1] - P(0, 0, skirt.at(-1).r)[1] + 1 > S.longCells; // (larga: atrás se abre, y el talón del paso no la atraviesa)
-    tube("skirt", skirt, { exp: S.exp, shape: (t) => ({ k: [1 + 0.04 * fat, 1], front: belly(1, build) * (1 - 0.6 * t), back: (0.4 + 0.6 * fat) * bump(t, 0.25, 0.4) + S.trainCells * (long ? 1 : 0.55) * t * t }), bones: () => [B.skirtR] });   // (qué hueso lleva cada cuadrito, `skirtBones`)
+    tube("skirt", skirt, { exp: S.exp, shape: (t) => ({ k: [1 + 0.04 * fat, 1], front: belly(1, build) * (1 - 0.6 * t), back: (0.4 + 0.6 * fat) * bump(t, 0.25, 0.4) + S.trainCells * (long ? 1 : 0.55) * t * t }), bones: () => [B.skirtFore] });   // (qué hueso lleva cada cuadrito, `skirtBones`)
   }
 
   /** LA MANO: palma, cuatro dedos de dos falanges y el pulgar, colgando de la muñeca con la palma hacia el cuerpo. */
   function hand(s, sign, c, size) {
     const h = B[`hand${s}`], o = J[h], k = K.hand.k * size, ct = Math.cos(HAND_TURN), st = Math.sin(HAND_TURN);
     // colgando, el pulgar mira adelante y hacia el cuerpo, no de frente
-    const at = (x, y, z) => [o[0] + (x * ct + z * st) * k, o[1] - y * k, o[2] + sign * (z * ct - x * st) * k], O = outline(3, 2, 2.6), M = O.at.length;
+    const at = (x, y, z) => [o[0] + (x * ct + z * st) * k, o[1] - y * k, o[2] + sign * (z * ct - x * st) * k], O = outline(3, 2, 9), M = O.at.length;
     const loop = (cx, y, cz, hx, hz, ax, b1, b2, w2, dir) => O.at.map(([u, v]) => { const [px, pz] = [u * hx, v * hz]; return G.point(at(cx + px * ax[0] + 0, y + px * ax[1], cz + pz), b1, b2, w2, dir); });
     const flip = sign > 0, wrap = (A, C, ink1 = c) => { for (let i = 0; i < A.length; i++) { const e = (i + 1) % A.length; G.face(flip ? [A[i], C[i], C[e], A[e]] : [A[i], A[e], C[e], C[i]], ink1); } };
     const shut = (A, p, b1) => { const t = G.point(p, b1); for (let i = 0; i < A.length; i++) { const e = (i + 1) % A.length; G.face(flip ? [A[i], t, A[e]] : [A[i], A[e], t], c); } };
@@ -192,19 +194,19 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
     const X = [1, 0], fore = B[`lowerArm${s}`]; let R = null;
     for (const [y, hx, hz] of K.hand.wrist) { const next = loop(0, y, 0, hx, hz, X, h, fore, 0.45); if (R) wrap(R, next); else { const t = G.point(at(0, y - 0.12, 0), h, fore, 0.45); for (let i = 0; i < next.length; i++) { const e = (i + 1) % next.length; G.face(flip ? [t, next[i], next[e]] : [t, next[e], next[i]], c); } } R = next; }
     for (const [y, hx, hz] of K.hand.palm) { const next = loop(0.04, y, 0, hx, hz, X, h, h, 0); wrap(R, next); R = next; }
-    shut(R, at(0.04, K.hand.palm.at(-1)[0] + 0.12, 0), h);
+    shut(R, at(0.04, K.hand.palm.at(-1)[0] + 0.02, 0), h); // (plana: en punta, dejaba un cubito en los nudillos)
     // los dedos: nudillo, media falange y punta redonda
-    const root = K.hand.palm.at(-1)[0] - 0.2, tube5 = (from, dir, len, r, b1, b2) => {
+    const tube5 = (from, dir, len, r, b1, b2) => {
       const n = 5, side = Math.abs(dir[2]) > 0.8 ? [1, 0, 0] : [0, 0, 1], u = [dir[1] * side[2] - dir[2] * side[1], dir[2] * side[0] - dir[0] * side[2], dir[0] * side[1] - dir[1] * side[0]], v = [dir[1] * u[2] - dir[2] * u[1], dir[2] * u[0] - dir[0] * u[2], dir[0] * u[1] - dir[1] * u[0]];
       const circle = (d, rr, w2) => Array.from({ length: n }, (_, i) => { const a = i / n * Math.PI * 2, q = [0, 1, 2].map((e) => from[e] + dir[e] * d + (u[e] * Math.cos(a) + v[e] * Math.sin(a)) * rr); return G.point(at(...q), b1, b2, w2); });
       let A = circle(0, r, 0);
       for (const [d, rr, w2] of [[len * 0.5, r, 0.5], [len * 0.85, r * 0.92, 1]]) { const C = circle(d, rr, w2); for (let i = 0; i < n; i++) { const e = (i + 1) % n; G.face(flip ? [A[i], C[i], C[e], A[e]] : [A[i], A[e], C[e], C[i]], c); } A = C; }
       const t = G.point(at(...[0, 1, 2].map((e) => from[e] + dir[e] * (len + r * 0.35))), b2); for (let i = 0; i < n; i++) { const e = (i + 1) % n; G.face(flip ? [A[i], t, A[e]] : [A[i], A[e], t], c); }
     };
-    K.hand.fingers.forEach(([x, len, r], i) => tube5([x, root, 0], [0, 1, 0], len, r, B[(i ? "fingers" : "index") + s], B[(i ? "fingersTip" : "indexTip") + s]));
+    // (los cuatro dedos se arman después, del ancho exacto de la palma: `slimArms → fingersOf`)
     const TH = K.hand.thumb; tube5(TH.from, TH.dir, TH.len, TH.r, B[`thumb${s}`], B[`thumb${s}`]);
-    J[B[`index${s}`]] = at(K.hand.fingers[0][0], root, 0); J[B[`fingers${s}`]] = at(K.hand.fingers[2][0], root, 0);
-    J[B[`indexTip${s}`]] = at(K.hand.fingers[0][0], root + K.hand.fingers[0][1] * 0.5, 0); J[B[`fingersTip${s}`]] = at(K.hand.fingers[2][0], root + K.hand.fingers[2][1] * 0.5, 0); J[B[`thumb${s}`]] = at(...TH.from);
+for (const f of ["index", "fingers"]) { const end = K.hand.palm.at(-1)[0], x = f === "index" ? 0.67 : -0.2; J[B[f + s]] = at(x, end, 0); J[B[`${f}Tip${s}`]] = at(x, end + K.hand.fingerCells / 2, 0); }
+    J[B[`thumb${s}`]] = at(...TH.from);
   }
 
   /** EL ZAPATO, a lo largo: talón, empeine y una puntera cuadrada que se dobla con los dedos del pie. */
@@ -244,7 +246,7 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
     // (los dedos y la V de la sandalia van pintados en los cuadritos: `voxel.js → toesOf`)
   }
 
-  return { ...G.mesh(), cuffed };
+  return { ...G.mesh(), cuffed, bare, skinInk, handSize: 1 + K.hand.fatK * fat - 0.06 * thin };
 }
 
 /**
@@ -252,21 +254,74 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
  * al ruedo, su punta. En filas enteras, que es lo que deja doblarla en escuadra sobre un asiento. Al medio van los dos lados a la par.
  */
 export function skirtBones(J, B) {
-  const own = new Set([B.skirtR, B.skirtL, B.skirtTipR, B.skirtTipL]), hip = J[B.thighR][1] - 0.01, knee = J[B.shinR][1] + 0.5;
-  const at = (y, z, b) => {
+  const own = new Set([B.skirtFore, B.skirtAft, B.skirtForeTip, B.skirtAftTip]), hip = J[B.thighR][1] - 0.01, knee = J[B.shinR][1] + 0.5;
+  const at = (x, y, b) => {
     if (!own.has(b)) return null;
     if (y > hip) return { b1: B.hips, b2: B.hips, w: 0 };
-    const seg = y > knee ? "skirt" : "skirtTip", [s, o] = z > 0 ? ["R", "L"] : ["L", "R"];
-    return { b1: B[seg + s], b2: B[seg + o], w: Math.round(127 * (1 - smooth(Math.abs(z) / K.skirt.midCells))) };
+    const tip = y > knee ? "" : "Tip", d = x - J[B.shinR][0], [s, o] = d > 0 ? ["Fore", "Aft"] : ["Aft", "Fore"];
+    return { b1: B[`skirt${s}${tip}`], b2: B[`skirt${o}${tip}`], w: Math.round(127 * (1 - smooth(Math.abs(d) / K.skirt.midCells))) };
   };
   /** En los dos dobleces la tela lleva revés: sentada, sus lados quedan mirando para adentro, y se veía a través. */
   const line = (m) => {
     if (!m.skin.some((b) => own.has(b))) return m;
-    const part = (i) => (!own.has(m.skin[i]) ? 0 : m.skin[i] === B.skirtR || m.skin[i] === B.skirtL ? 1 : 2), I = m.indices, lining = [];
+    const part = (i) => (!own.has(m.skin[i]) ? 0 : m.skin[i] === B.skirtFore || m.skin[i] === B.skirtAft ? 1 : 2), I = m.indices, lining = [];
     for (let t = 0; t < I.length; t += 3) { const [a, b, c] = [I[t], I[t + 1], I[t + 2]], q = part(a); if (part(b) !== q || part(c) !== q) lining.push(a, c, b); }
     return { ...m, indices: Uint32Array.from([...I, ...lining]) };
   };
   return { at, line };
+}
+
+/** LOS DEDOS: cuatro bloques iguales que nacen del borde de la palma `q` ([x0, x1, z0, z1] a la altura `y`), con su ancho y su grueso, y dos falanges
+ *  cada uno. La orilla de arriba va con la mano, así que al cerrarla no se despegan. */
+function fingersOf(m, s, B, q, y, len, ink) {
+  const n = 4, w = (q[1] - q[0]) / n, gap = K.hand.fingerGapCells / 2, mid = (q[2] + q[3]) / 2, half = (q[3] - q[2]) / 2, out = { p: [], n: [], c: [], s: [], s2: [], w: [], i: [] }, h = B[`hand${s}`];
+  for (let f = 0; f < n; f++) {
+    // (el índice es el de adelante y tiene sus huesos)
+    const x0 = q[0] + w * f + (f ? gap : 0), x1 = q[0] + w * (f + 1) - (f < n - 1 ? gap : 0), id = f === n - 1 ? "index" : "fingers", b1 = B[id + s], b2 = B[`${id}Tip${s}`];
+    const rings = [[y, 1, h, h, 0], [y - len / 2, 1 - (1 - K.hand.tipK) / 2, b1, b2, 127], [y - len, K.hand.tipK, b2, b2, 0]].map(([yy, k, a, b, wt]) => [[x0, mid - half * k], [x1, mid - half * k], [x1, mid + half * k], [x0, mid + half * k]].map(([x, z]) => ({ v: [x, yy, z], a, b, wt })));
+    const face = (Q, N) => { const e = out.p.length / 3; for (const r of Q) { out.p.push(...r.v); out.n.push(...N); out.c.push(...ink); out.s.push(r.a); out.s2.push(r.b); out.w.push(r.wt); } out.i.push(e, e + 1, e + 2, e, e + 2, e + 3); };
+    for (const [A, C] of [[rings[0], rings[1]], [rings[1], rings[2]]]) for (const [i, j, N] of [[0, 1, [0, 0, -1]], [1, 2, [1, 0, 0]], [2, 3, [0, 0, 1]], [3, 0, [-1, 0, 0]]]) face([A[i], A[j], C[j], C[i]], N);
+    face([rings[2][0], rings[2][1], rings[2][2], rings[2][3]], [0, -1, 0]);
+  }
+  const at = m.positions.length / 3, join = (T, a, b) => { const o = new T(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
+  return { ...m, positions: join(Float32Array, m.positions, out.p), normals: join(Float32Array, m.normals, out.n), colors: join(Float32Array, m.colors, out.c), skin: join(Uint8Array, m.skin, out.s), skin2: join(Uint8Array, m.skin2, out.s2), blend: join(Uint8Array, m.blend, out.w), indices: join(Uint32Array, m.indices, out.i.map((v) => v + at)) };
+}
+
+/** EL BRAZO DESCUBIERTO, DEL ANCHO DE LA MANO: el brazo se arma en cuadritos enteros y la mano en medios, así que en la muñeca quedaba un
+ *  escalón. Cada lado del brazo se corre hasta el de la mano, entero, con su manga corta. Una manga larga sí es más ancha: es tela. */
+export function slimArms(m, bare, B, rest, skin, size) {
+  const cloth = (i) => { const C = m.colors; return Math.abs(C[i * 3] - skin[0]) + Math.abs(C[i * 3 + 1] - skin[1]) + Math.abs(C[i * 3 + 2] - skin[2]) > 0.02; };
+  // bajo una manga larga, la muñeca va por dentro de la tela: al ras, se le salía un cuadrito
+  for (const s of ["R", "L"]) if (!bare.includes(s)) {
+    const O = rest[B[`hand${s}`]], Q = m.positions, arm = [B[`lowerArm${s}`], B[`hand${s}`]], own = (i) => arm.includes(m.skin[i]);
+    let hem = 99; for (let i = 0; i < m.skin.length; i++) if (own(i) && cloth(i)) hem = Math.min(hem, Q[i * 3 + 1]);
+    for (let i = 0; i < m.skin.length; i++) if (own(i) && !cloth(i) && Q[i * 3 + 1] > hem + 0.01) for (const k of [0, 2]) Q[i * 3 + k] += (O[k] - Q[i * 3 + k]) * 0.4;
+  }
+  // LA MANO, de su grueso exacto (`hand.thickCells`): los cubitos sólo saben de medias celdas, y según dónde caía el brazo salía más gorda
+  for (const s of ["R", "L"]) {
+    const h = B[`hand${s}`], Q = m.positions, y0 = rest[h][1] - 0.1; let a = 99, b = -99, f0 = 99, f1 = -99; for (let i = 0; i < m.skin.length; i++) if (m.skin[i] === h && Q[i * 3 + 1] < y0) { f0 = Math.min(f0, Q[i * 3]); f1 = Math.max(f1, Q[i * 3]); a = Math.min(a, Q[i * 3 + 2]); b = Math.max(b, Q[i * 3 + 2]); }
+    if (b <= a) continue; const c = (a + b) / 2, k = Math.min(1, K.hand.thickCells * size / (b - a)), cx = (f0 + f1) / 2, kx = K.hand.wideCells * size / (f1 - f0), all = ["hand", "thumb", "index", "indexTip", "fingers", "fingersTip"].map((n) => B[n + s]);
+    for (let i = 0; i < m.skin.length; i++) if (all.includes(m.skin[i]) && !cloth(i)) Q[i * 3] = cx + (Q[i * 3] - cx) * kx;
+    for (let i = 0; i < m.skin.length; i++) if (m.skin[i] === h && !cloth(i)) Q[i * 3 + 2] = c + (Q[i * 3 + 2] - c) * k;
+    // …y el pulgar, al centro del canto
+    let t0 = 99, t1 = -99; for (let i = 0; i < m.skin.length; i++) if (m.skin[i] === B[`thumb${s}`]) { t0 = Math.min(t0, Q[i * 3 + 2]); t1 = Math.max(t1, Q[i * 3 + 2]); }
+    for (let i = 0; i < m.skin.length; i++) if (m.skin[i] === B[`thumb${s}`]) Q[i * 3 + 2] += c - (t0 + t1) / 2;
+  }
+  const P = m.positions, span = (ids, top = 99) => { const q = [99, -99, 99, -99]; for (let i = 0; i < m.skin.length; i++) if (ids.includes(m.skin[i]) && P[i * 3 + 1] < top) { const x = P[i * 3], z = P[i * 3 + 2]; q[0] = Math.min(q[0], x); q[1] = Math.max(q[1], x); q[2] = Math.min(q[2], z); q[3] = Math.max(q[3], z); } return q; };
+  for (const s of ["R", "L"]) {
+    const slack = bare.includes(s) ? 0 : K.arm.sleeveCells, fore = span([B[`lowerArm${s}`]]), wrist = rest[B[`hand${s}`]][1] - 0.1, palm = span([B[`hand${s}`]], wrist), cx = (fore[0] + fore[1]) / 2, cz = (fore[2] + fore[3]) / 2; if (palm[0] > palm[1]) continue;
+    const by = palm.map((v, k) => v - fore[k] + (k < 2 ? 0 : k === 2 ? -slack : slack)); // (la manga larga, un poquito más ancha que la mano: es tela)
+    for (let i = 0; i < m.skin.length; i++) if (m.skin[i] === B[`upperArm${s}`] || m.skin[i] === B[`lowerArm${s}`]) { const x = P[i * 3], z = P[i * 3 + 2]; P[i * 3] += x < cx ? by[0] : x > cx ? by[1] : 0; P[i * 3 + 2] += z < cz ? by[2] : z > cz ? by[3] : 0; }
+      else if (m.skin[i] === B[`hand${s}`] && P[i * 3 + 1] > wrist) for (const k of [0, 2]) { const e = cloth(i) && k ? slack : 0; P[i * 3 + k] = clamp(P[i * 3 + k], palm[k] - e, palm[k + 1] + e); } // (la última fila del antebrazo ya va con la mano)
+  }
+  for (const s of ["R", "L"]) {
+    const h = B[`hand${s}`], Q = m.positions, q = [99, -99, 99, -99], y0 = rest[h][1] - 0.1; let low = 99, ink = null;
+    for (let i = 0; i < m.skin.length; i++) if (m.skin[i] === h && Q[i * 3 + 1] < y0) { q[0] = Math.min(q[0], Q[i * 3]); q[1] = Math.max(q[1], Q[i * 3]); q[2] = Math.min(q[2], Q[i * 3 + 2]); q[3] = Math.max(q[3], Q[i * 3 + 2]); if (Q[i * 3 + 1] < low) { low = Q[i * 3 + 1]; ink = [...m.colors.slice(i * 3, i * 3 + 3)]; } }
+    if (!ink) continue;
+    for (const f of ["index", "fingers", "indexTip", "fingersTip"]) rest[B[f + s]] = [(q[0] + q[1]) / 2, low - (/Tip/.test(f) ? K.hand.fingerCells * size / 2 : 0), (q[2] + q[3]) / 2];
+    m = fingersOf(m, s, B, q, low, K.hand.fingerCells * size, ink);
+  }
+  return m;
 }
 
 /** LA CARA CON SU CONTEXTURA: cachetes y papada, o la quijada angosta. Mueve los vértices de la cabeza ya tallada (el pelo, con ella):

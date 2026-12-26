@@ -119,6 +119,8 @@ export function gaitPose(st, rig, out = restPose(), opts = {}) {
   }
   if (DANCES[opts.arms]) DANCES[opts.arms](rig, out, a, b, opts.ph || 0, !!opts.reach && !opts.reach.R);
   else armsPose(rot, opts.arms, st.t, opts.ph);
+  // con falda se corre con el talón más bajo: la patada de atrás no pasa de `kickMax`, y el pie conserva su ángulo
+  if (rig.leg?.cloth) for (const t of [10, 13]) { const d = -TUNING.voxel.body.skirt.kickMax - (rot[t * 3 + 2] + rot[(t + 1) * 3 + 2]); if (d > 0 && !out.fit?.[t]) { rot[(t + 1) * 3 + 2] += d; rot[(t + 2) * 3 + 2] -= d; } }
   for (const t of [10, 13]) if (!out.fit?.[t]) legBox(out, rig, t, a, b, 0); // andando también: la rodilla cierra en su ángulo
   swayHair(st, rot, opts.rider ? st.speed * (1 - opts.rider.seated) : st.speed, DANCES[opts.arms] ? opts.ph || 0 : null);
   return out;
@@ -266,6 +268,7 @@ export function legBox(out, rig, t, A, B, k = 1) {
   // cuánto pasa cada caja de la rodilla para cerrar justo en la esquina de afuera, según lo doblada que va
   const turn = Math.abs(out.rot[(t + 1) * 3 + 2]), corner = (own, other) => (turn < 0.02 ? 0 : Math.max(0, (other - own * Math.abs(Math.cos(turn))) / Math.max(0.2, Math.sin(turn))));
   const a = rig.hip - rig.knee, b = rig.knee - rig.ankle, L = rig.leg; if (!L) return;
+  if (L.cloth) out.cloth = L.cloth;
   // con pantaloneta la canilla es más delgada que la tela: la rodilla queda por dentro, y la tela la tapa hasta el frente
   const slim = L.under == null && L.thigh.front - L.shin.front > 0.05 ? 0.2 : 0;
   const between = (up, down, top, low) => { const s = (top + low) / (up + down); return [s, top - s * up]; };

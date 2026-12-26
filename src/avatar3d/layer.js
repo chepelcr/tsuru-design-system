@@ -45,7 +45,7 @@ export function buildGeometry(carved) {
 const bf = new Vector3(), bu = new Vector3(), bs = new Vector3(), bm = new Matrix4();   // el marco de quien va en un asiento
 const turned = new Quaternion(), carried = new Matrix4(), stood = new Matrix4();
 function basisOf({ f, up }) { bf.set(f[0], f[2], f[1]); bu.set(up[0], up[2], up[1]); return turned.setFromRotationMatrix(bm.makeBasis(bf, bu, bs.crossVectors(bf, bu))); }
-const LEGS = ["shinR", "footR", "shinL", "footL", "skirtTipR", "skirtTipL"].map((b) => BONES.indexOf(b));
+const LEGS = ["shinR", "footR", "shinL", "footL", "skirtForeTip", "skirtAftTip"].map((b) => BONES.indexOf(b));
 
 /** `jumpRate`: how fast someone who jumps goes up and down (radians per unit of `o.ph`). */
 export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 } = {}) {

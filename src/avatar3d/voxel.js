@@ -34,7 +34,7 @@ import { HATS, edgeOf, sculptHat } from "./hats.js";
 import { pixelate } from "./pixel.js";
 import { packTop, phonesOn, sculptGear, wears, withoutGear } from "./gear.js";
 import { hangHair } from "./hair.js";
-import { belly, buildOf, faceBuild, sculptBody, skirtBones, toneKey } from "./body.js";
+import { belly, buildOf, faceBuild, sculptBody, skirtBones, slimArms, toneKey } from "./body.js";
 import { greedy, rgb } from "./mesh.js";
 import { composeAvatar } from "../avatar/compose";
 import { DEFAULT_AVATAR, pieceColor } from "../avatar/schema";
@@ -48,8 +48,8 @@ export const BONES = ["hips", "spine", "neck", "head",
   "thumbL", "indexL", "indexTipL", "fingersL", "fingersTipL", "toeR", "toeL",
   // el pelo que cuelga: atrás, a la derecha y a la izquierda, cada uno con su punta
   "hairB", "hairTipB", "hairR", "hairTipR", "hairL", "hairTipL",
-  // la falda: a cada lado, de la cadera a la rodilla y de la rodilla al ruedo (`skeleton.js → drapeSkirt`)
-  "skirtR", "skirtTipR", "skirtL", "skirtTipL"];
+  // la falda: el paño de adelante y el de atrás, de la cadera a la rodilla y de la rodilla al ruedo (`skeleton.js → drapeSkirt`)
+  "skirtFore", "skirtForeTip", "skirtAft", "skirtAftTip"];
 export const PARENT = [-1, 0, 16, 2, 17, 4, 5, 18, 7, 8, 0, 10, 11, 0, 13, 14, 1, 16, 16, 6, 6, 20, 6, 22, 9, 9, 25, 9, 27, 12, 15, 3, 31, 3, 33, 3, 35, 0, 37, 0, 39];
 /** Los huesos en orden de padre a hijo. */
 export const BONE_ORDER = (() => { const out = [], put = (p) => PARENT.forEach((q, b) => { if (q === p) { out.push(b); put(b); } }); put(-1); return out; })();
@@ -129,6 +129,32 @@ function temples(profile, head, drawn, floor, earFront) {
 /** Hasta dónde sube un hueso desde su articulación; negativo si empieza más abajo (la canilla bajo una falda). */
 const topOf = (carved, name) => { const b = BONES.indexOf(name); let t = -99; for (let i = 0; i < carved.skin.length; i++) if (carved.skin[i] === b) t = Math.max(t, carved.positions[i * 3 + 1] - carved.joints[b][1]); return t; };
 
+/** LA TELA QUE CUELGA DE LA RODILLA Y LO QUE LE CABE ADENTRO (celdas), para `skeleton.js → drapeSkirt`: por filas desde la
+ *  rodilla, hasta dónde llega adelante y atrás; el largo hasta el ruedo; y el zapato, en el marco del tobillo. */
+function clothOf(carved, L) {
+  const J = carved.joints, P = carved.positions, id = (n) => BONES.indexOf(n), tips = [id("skirtForeTip"), id("skirtAftTip")], knee = J[id("shinR")], ankle = J[id("footR")], shoe = [id("footR"), id("toeR")], rows = [], foot = { front: 0, back: 0, up: 0, down: 0 };
+  let drop = 0, z0 = 99, z1 = -99; const uppers = [id("skirtFore"), id("skirtAft")], lap = {};
+  for (let i = 0; i < carved.skin.length; i++) if (shoe.includes(carved.skin[i])) {
+    const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2]; z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+    foot.front = Math.max(foot.front, x - ankle[0]); foot.back = Math.max(foot.back, ankle[0] - x); foot.up = Math.max(foot.up, y - ankle[1]); foot.down = Math.max(foot.down, ankle[1] - y);
+  }
+  // (el ruedo es redondo: cuenta lo que llega donde va el zapato, no en el centro)
+  const bins = [];
+  for (let i = 0; i < carved.skin.length; i++) if (tips.includes(carved.skin[i])) {
+    const x = P[i * 3] - knee[0], d = knee[1] - P[i * 3 + 1], z = P[i * 3 + 2]; drop = Math.max(drop, d); if (Math.abs(z - (z0 + z1) / 2) > 3.2) continue;
+    const r = bins[Math.max(0, Math.round(d))] ??= {}, q = r[Math.round(z)] ??= { front: 0, back: 0 }; q.front = Math.max(q.front, x); q.back = Math.max(q.back, -x);
+  }
+  // el paño de arriba, en las filas donde le pega la rodilla
+  for (let i = 0; i < carved.skin.length; i++) if (uppers.includes(carved.skin[i])) {
+    const x = P[i * 3] - knee[0], y = P[i * 3 + 1] - knee[1], z = P[i * 3 + 2]; if (y > 2.1 || Math.abs(z - (z0 + z1) / 2) > 3.2) continue;
+    const q = lap[Math.round(y) + "," + Math.round(z)] ??= { front: 0, back: 0 }; q.front = Math.max(q.front, x); q.back = Math.max(q.back, -x);
+  }
+  const top = Object.fromEntries(["front", "back"].map((k) => [k, Math.min(...Object.values(lap).map((q) => q[k]).filter((n) => n > 1), 9)]));
+  for (let i = 0; i < bins.length; i++) { const f = Object.values(bins[i] || {}), low = (k) => { const v = f.map((q) => q[k]).filter((n) => n > 1); return v.length ? Math.min(...v) : null; }; rows[i] = { front: low("front") ?? rows[i - 1]?.front ?? 2, back: low("back") ?? rows[i - 1]?.back ?? 2 }; }
+  for (let i = 1; i < rows.length; i++) for (const k of ["front", "back"]) rows[i][k] = Math.max(rows[i][k], rows[i - 1][k] - 1); // (la última fila es la tapa de abajo: ahí sólo hay celdas de adentro)
+  return { rows, top, drop, foot, a: J[id("thighR")][1] - knee[1], b: knee[1] - ankle[1], calf: L.shin.back, shin: L.shin.front };
+}
+
 /** LA PIERNA, MEDIDA (celdas): el muslo y la canilla son dos cajas que se traslapan en la rodilla. De cada una, hasta dónde sube y baja
  *  desde su articulación (`up`, `down`) y cuánto sale adelante y atrás (`front`, `back`); y lo mismo de la cadera, que sentada baja al ras del muslo. Con eso `gait.js → legBox` las encaja en escuadra al sentarse. */
 const legs = new WeakMap();
@@ -140,7 +166,7 @@ function legOf(carved) {
   const of = (name) => { const b = BONES.indexOf(name), J = carved.joints[b], P = carved.positions, q = { up: 0, down: 0, front: 0, back: 0 }; for (let i = 0; i < carved.skin.length; i++) if (carved.skin[i] === b && (name === "shinR" || !carved.blend?.[i])) { const y = P[i * 3 + 1] - J[1]; q.up = Math.max(q.up, y); q.down = Math.max(q.down, -y); q.front = Math.max(q.front, P[i * 3] - J[0]); q.back = Math.max(q.back, J[0] - P[i * 3]); } return q; };
   legs.set(carved, L = { thigh: of("thighR"), shin: of("shinR"), hips: of("hips") });
   // bajo una falda la canilla empieza en el ruedo, y ahí se queda: no sube a cerrar la rodilla, que es de la tela
-  if (carved.skin.includes(BONES.indexOf("skirtTipR"))) L.under = topOf(carved, "shinR");
+  if (carved.skin.includes(BONES.indexOf("skirtForeTip"))) { L.under = topOf(carved, "shinR"); L.cloth = clothOf(carved, L); }
   return L.thigh.down && L.shin.down ? L : null;
 }
 
@@ -541,10 +567,10 @@ function carve(profile, headOnly) {
   for (let i = 0; i < worn.skin.length; i++) if (worn.skin[i] === B.head) worn.positions[i * 3 + 1] += lift;
   const PX = VOX.pixels, fine = new Set(BONES.map((b, k) => (/hand|thumb|index|finger|foot|toe/i.test(b) ? k : -1))), gearCells = { sizeOf: () => 2, shell: true };
   const smooth = sculptBody({ profile, rowsOf, ink, isSkin, joints, B, P, W, lift });
-  for (const s of ["R", "L"]) { joints[B[`skirt${s}`]] = [...joints[B[`thigh${s}`]]]; joints[B[`skirtTip${s}`]] = [...joints[B[`shin${s}`]]]; }
+  for (const s of ["Fore", "Aft"]) for (const [b, leg] of [[`skirt${s}`, "thigh"], [`skirt${s}Tip`, "shin"]]) joints[B[b]] = [...joints[B[leg + "R"]].slice(0, 2), (joints[B[leg + "R"]][2] + joints[B[leg + "L"]][2]) / 2];
   for (let b = 16; b < BONES.length; b++) if (!joints[b]) joints[b] = [...joints[PARENT[b]]];
   // EL CUERPO, EN CUADRITOS (`pixel.js`): del tamaño del pixel art, y las manos y los pies a la mitad, para que tengan dedos
-  const cloth = skirtBones(joints, B), sculpted = cloth.line(pixelate(smooth, { bone: cloth.at, sizeOf: (b) => (fine.has(b) ? 2 : 1), grow: (b, i) => (b === B.hips && i > 3 ? 0.022 : i === 0 ? 0.01 : /foot|toe/.test(BONES[b]) ? 0.02 : smooth.cuffed && (b === B.shinR || b === B.shinL) ? PX.cuffK : 0), paint: toesOf({ profile, joints, B, K: PX.toes }) }));
+  const cloth = skirtBones(joints, B), sculpted = slimArms(cloth.line(pixelate(smooth, { bone: cloth.at, sizeOf: (b) => (fine.has(b) ? 2 : 1), grow: (b, i) => (b === B.hips && i > 3 ? 0.022 : i === 0 ? 0.01 : /foot|toe/.test(BONES[b]) ? 0.02 : smooth.cuffed && (b === B.shinR || b === B.shinL) ? PX.cuffK : 0), paint: toesOf({ profile, joints, B, K: PX.toes }) })), smooth.bare, B, joints, smooth.skinInk, smooth.handSize);
   const loose = hangHair(hairMesh, { skull, chin: joints[B.head][1], joints, B, K: VOX.hair, fat: Math.max(0, profile.weight || 0) / 2, pack: profile.bag?.id === "backpack" ? { top: packTop(joints, B), back: backOf(sculpted, packTop(joints, B) - 2, B) } : null });
   const gear = (phase, more) => sculptGear({ profile, body: sculpted, skull, joints, B, phase, ...more }), scarf = pixelate(gear("under"), gearCells);
   for (const [m, reach] of [[headMesh, 99], [hairMesh, 7]]) faceBuild(m, profile, joints[B.head][1], floor - head[4] + lift, joints[B.head][0], reach); // los cachetes de cada contextura

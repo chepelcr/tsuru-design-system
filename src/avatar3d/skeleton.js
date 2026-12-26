@@ -56,28 +56,55 @@ export function rotBetween(a, b) {
 }
 
 /**
- * LA FALDA CUELGA, NO CAMINA: con las dos piernas adelante (sentada) acompaña a los muslos y cae de la rodilla; andando apenas se mece
- * `skirt.sway` de cada paso, y sólo un paso más grande que `skirt.loose` la empuja. Sale siempre de las piernas: ninguna postura la escribe.
- * Sentada se aplasta (`lapK`) contra los muslos: por debajo queda sobre el asiento y no adentro, y en la orilla cae pegada a la canilla.
+ * LA FALDA CUELGA, NO CAMINA. Son dos paños, el de adelante y el de atrás: con las dos piernas adelante (sentada) van con los muslos y caen de la
+ * rodilla; andando apenas se mecen, `skirt.sway` de cada paso. EL ZAPATO LA EMPUJA: el pie que avanza corre el paño de adelante y el que queda, el
+ * de atrás, lo justo para no asomarse (`push`). Se corre en horizontal desde la rodilla, sin girar: el ruedo se abre pero no se levanta.
+ * Sentada se aplasta (`lapK`) contra los muslos: por debajo queda sobre el asiento y no adentro, y en la orilla abraza la canilla (`wrapCells`).
+ * Sale siempre de las piernas: ninguna postura la escribe.
  */
-const SK = TUNING.voxel.body.skirt, LEGS = ["R", "L"].map((s) => [B[`skirt${s}`], B[`thigh${s}`]]);
+const SK = TUNING.voxel.body.skirt, PANELS = [[B.skirtFore, 1], [B.skirtAft, -1]], THIGHS = [B.thighR, B.thighL];
+/** Cuánto hay que correr un paño (celdas por celda hacia abajo) para que la pierna `t` quepa; `side`: 1 adelante, -1 atrás; `up`, `own`: el giro del paño y el de su punta. */
+function push(C, r, t, side, up, own, out) {
+  const th = r[t * 3 + 2], n = th + (r[t * 3 + 5] || 0), f = n + (r[t * 3 + 8] || 0), c = Math.cos(f), s = Math.sin(f);
+  const ax = C.a * (Math.sin(th) - Math.sin(up)) - out + C.b * Math.sin(n), ad = C.a * (Math.cos(th) - Math.cos(up)) + C.b * Math.cos(n), x = side > 0 ? C.foot.front : -C.foot.back;
+  // (corriendo, con el pie en el aire, un poco más de campo: ahí la orilla de afuera del zapato es la que se asoma)
+  const room = SK.pushGapCells + SK.liftRoomK * Math.max(0, Math.min(2, C.a + C.b - C.a * Math.cos(th) - C.b * Math.cos(n) - 0.8));
+  let most = 0;
+  // (px, d): un punto de la pierna desde la rodilla de la tela, adelante y hacia abajo
+  const touch = (px, d) => {
+    const lx = px * Math.cos(own) - d * Math.sin(own), ld = px * Math.sin(own) + d * Math.cos(own); if (ld < 0) return;
+    const row = C.rows[Math.min(C.rows.length - 1, Math.round(ld))], w = Math.max(0, Math.min(1, (C.drop + SK.pushFromCells - ld) / SK.pushFromCells)); // (ya por debajo del ruedo no la toca)
+    most = Math.max(most, (side * lx + room - (side > 0 ? row.front : row.back)) / Math.max(2, ld) * w);
+  };
+  for (const y of [side > 0 ? C.foot.up * 0.4 : C.foot.up, -C.foot.down]) touch(ax + x * c - y * s, ad - x * s - y * c);
+  // la canilla, al frente y atrás, desde donde empieza bajo la tela
+  for (const e of [1, C.b / 2]) touch(ax - (C.b - e) * Math.sin(n) + side * (side > 0 ? C.shin : C.calf) * Math.cos(n), ad - (C.b - e) * Math.cos(n) - side * (side > 0 ? C.shin : C.calf) * Math.sin(n));
+  return Math.min(SK.pushMax, most);
+}
+/** …y el paño de arriba, para que quepa la rodilla: cuánto se corre donde dobla. */
+const knee = (C, r, t, side, up) => { const th = r[t * 3 + 2], n = th + (r[t * 3 + 5] || 0); return Math.max(0, Math.min(SK.kneeMaxCells, side * (C.a * (Math.sin(th) - Math.sin(up)) + side * (side > 0 ? C.shin : C.calf) * Math.cos(n)) + SK.pushGapCells - (side > 0 ? C.top.front : C.top.back) + SK.kneeRoomCells)); };
 export function drapeSkirt(pose) {
   // (al andar los dos muslos van a ratos un poco adelante: eso no es estar sentada)
-  const r = pose.rot, up = Math.min(r[LEGS[0][1] * 3 + 2], r[LEGS[1][1] * 3 + 2]), k = Math.max(0, Math.min(1, (up - SK.sitFrom) / 0.6)), sit = k * k * (3 - 2 * k), lap = Math.max(0, up) * sit, flat = 1 + (SK.lapK - 1) * sit;
+  const r = pose.rot, [R, L] = THIGHS, C = pose.cloth, mean = (i) => (r[R * 3 + i] + r[L * 3 + i]) / 2, up = Math.min(r[R * 3 + 2], r[L * 3 + 2]), k = Math.max(0, Math.min(1, (up - SK.sitFrom) / 0.6)), sit = k * k * (3 - 2 * k), lap = Math.max(0, up) * sit, flat = 1 + (SK.lapK - 1) * sit;
   if (sit > 0) pose.scale ??= new Float32Array(BONES.length * 3).fill(1);
-  for (const [b, t] of LEGS) {
+  for (const [b, side] of PANELS) {
     // (la punta hereda lo aplastado de arriba, que doblada en la rodilla sería su largo: se lo devuelve)
     if (pose.scale) { pose.scale[b * 3] = pose.scale[b * 3 + 3] = flat; pose.scale[b * 3 + 4] = 1 / flat; }
-    const own = r[t * 3 + 2] - lap, a = Math.abs(own), sway = Math.sign(own) * (Math.min(a, SK.loose) * SK.sway + Math.max(0, a - SK.loose));
-    r[b * 3] = r[t * 3] * sit; r[b * 3 + 1] = r[t * 3 + 1] * sit; r[b * 3 + 2] = lap + sway;
-    r[b * 3 + 3] = r[t * 3 + 3] * sit; r[b * 3 + 4] = r[t * 3 + 4] * sit; r[b * 3 + 5] = (r[t * 3 + 5] || 0) * sit - sway * 0.5 * (1 - sit);
-    const f = pose.offset?.[t + 1]; if (f) pose.offset[b + 1] = [f[0] * sit, f[1] * sit];
+    const lead = side * Math.max(side * r[R * 3 + 2], side * r[L * 3 + 2]), sway = Math.max(-SK.swayMax, Math.min(SK.swayMax, (lead - lap) * SK.sway)) * (1 - sit);
+    r[b * 3] = r[b * 3 + 1] = r[b * 3 + 4] = 0; r[b * 3 + 3] = mean(3) * sit; r[b * 3 + 2] = lap + sway; r[b * 3 + 5] = mean(5) * sit - sway;
+    const f = pose.offset?.[R + 1], g = pose.offset?.[L + 1]; if (f) pose.offset[b + 1] = [(f[0] + g[0]) / 2 * sit, (f[1] + g[1]) / 2 * sit];
+    if (!C) continue;
+    // sentada, lo que cae de la rodilla abraza la canilla entera: por delante queda donde estaba y por detrás la tapa
+    if (sit > 0) { const q = C.rows[Math.min(2, C.rows.length - 1)], ahead = flat * q.front, wide = Math.max(flat, (ahead + C.calf + SK.wrapCells) / (q.front + q.back)); pose.scale[b * 3 + 3] = 1 + (wide - 1) * sit; pose.offset ??= {}; const o = pose.offset[b + 1] ?? [0, 0]; pose.offset[b + 1] = [o[0], o[1] - (ahead - wide * q.front) * sit]; }
+    const turn = r[b * 3 + 2], own = turn + r[b * 3 + 5], out = sit < 1 ? side * (1 - sit) * Math.max(knee(C, r, R, side, turn), knee(C, r, L, side, turn)) : 0, open = sit < 1 ? side * (1 - sit) * Math.max(push(C, r, R, side, turn, own, out), push(C, r, L, side, turn, own, out)) : 0, F = (pose.fit ??= {});
+    F[b] = [F[b]?.[0] ?? 1, F[b]?.[1] ?? 0, out / C.a]; F[b + 1] = [1, 0, open];
+    if (out) { pose.offset ??= {}; const o = pose.offset[b + 1] ?? [0, 0]; pose.offset[b + 1] = [o[0] + out, o[1]]; }
   }
 }
 
 /**
  * Los huesos posados: `M[b]` (giro y escala) y `T[b]` llevan un punto en reposo (celdas) a `M[b]·(v − J_b) + T[b]`.
- * `pose.offset[b]` = [x, y] corre el arranque de un hueso en el marco de su padre, y `pose.fit[b]` = [k, o] acomoda a lo largo SÓLO la
+ * `pose.offset[b]` = [x, y] corre el arranque de un hueso en el marco de su padre, y `pose.fit[b]` = [k, o, c] acomoda a lo largo (y corre adelante `c` por cada celda hacia abajo) SÓLO la
  * piel de ese hueso (las piernas de quien va sentado, `gait.js → legBox`): sus hijos no lo heredan. `at[b]` es la articulación.
  * `R[b]` es el giro solo, para quien necesite el marco de un hueso sin su estiramiento.
  */
@@ -98,8 +125,8 @@ export function boneMatrices(joints, pose) {
   }
   for (let b = 0; b < n; b++) at[b] = T[b];
   for (const b in pose.fit || {}) {
-    const [k, o] = pose.fit[b], m = M[b]; T[b] = [T[b][0] + m[1] * o, T[b][1] + m[4] * o, T[b][2] + m[7] * o];
-    M[b] = [m[0], m[1] * k, m[2], m[3], m[4] * k, m[5], m[6], m[7] * k, m[8]];
+    const [k, o, c = 0] = pose.fit[b], m = M[b]; T[b] = [T[b][0] + m[1] * o, T[b][1] + m[4] * o, T[b][2] + m[7] * o];
+    M[b] = [m[0], m[1] * k - m[0] * c, m[2], m[3], m[4] * k - m[3] * c, m[5], m[6], m[7] * k - m[6] * c, m[8]];
   }
   return { M, R, T, at };
 }
