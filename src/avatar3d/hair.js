@@ -134,11 +134,12 @@ export function sculptHair({ profile, skull, chin, crown, cover, joints: J, B, b
     });
   }
   // ——— LAS TRENZAS: nacen del pelo recogido detrás de cada oreja, amarradas con su cola, y bajan sobre el hombro hacia el pecho ———
+  const roots = [];
   if (Y.braids) for (const s of [1, -1]) {
-    const T = Y.braids, y0 = rowY(T.from), y1 = rowY(T.to), n = Math.round((y0 - y1) / 0.8), pts = [], root = path(T.a0 * RAD * s, y0).at(-1).p; let r = Math.hypot(root[0] - axis[0], root[2] - axis[1]) + Y.volume * 0.9;
+    const T = Y.braids, y0 = rowY(T.from), y1 = rowY(T.to), n = Math.round((y0 - y1) / 0.8), pts = [], root = path(T.a0 * RAD * s, y0).at(-1).p; let r = Math.hypot(root[0] - axis[0], root[2] - axis[1]) + Y.volume * 0.9 + T.outCells;
     for (let i = 0; i <= n; i++) {
       const t = i / n, y = mix(y0 + 1.5, y1, t), a = mix(Math.abs(Math.atan2(root[2] - axis[1], root[0] - axis[0])) / RAD, T.a1, smooth((t - 0.12) * 1.3)) * RAD * s, fat = T.r * (1 - 0.35 * t) * (i ? 1 : 0.8), rest = out(a, y) + fat * 0.9; r = i ? Math.max(r - 0.2, rest) : r;
-      const end = t > 0.88 || i === 2 || i === 3 ? rgb(TUNING.voxel.hair.tie) : null; pts.push({ p: [axis[0] + Math.cos(a) * r, y, axis[1] + Math.sin(a) * r], r: end ? fat * (i < 4 ? 0.98 : 0.82) : fat, ink: t > 0.94 ? null : end, a });
+      const end = t > 0.88 || i === 2 || i === 3 ? rgb(TUNING.voxel.hair.tie) : null; if (i === 2) roots.push([axis[0] + Math.cos(a) * r, y, axis[1] + Math.sin(a) * r]); pts.push({ p: [axis[0] + Math.cos(a) * r, y, axis[1] + Math.sin(a) * r], r: end ? fat * (i < 4 ? T.tieK : 0.82) : fat, ink: t > 0.94 ? null : end, a });
     }
     for (let k = 0; k < 3; k++) { const q = pts.map((v) => v.p); pts.forEach((v, i) => { if (i && i < pts.length - 1) v.p = v.p.map((w, d) => (d === 1 ? w : (q[i - 1][d] + 2 * w + q[i + 1][d]) / 4)); }); } // sin quiebres en el hombro
     pts.at(-1).r = 0.75 * T.r; const p = pts.at(-1); pts.push({ p: [p.p[0], p.p[1] - 1.1, p.p[2]], r: 0.15, ink: null });
@@ -152,6 +153,6 @@ export function sculptHair({ profile, skull, chin, crown, cover, joints: J, B, b
   // qué puntos del cráneo quedan tapados del todo: esas caras no se dibujan (`voxel.js`)
   const hides = (p) => { const a = Math.atan2(p[2] - axis[1], p[0] - axis[0]) / RAD; return Y.volume > 0.65 && !cover(p[1]) && [-20, 0, 20].every((d) => p[1] > rowY(Math.min(1, curve(Y.ends, Math.abs(((a + d + 540) % 360) - 180))) - K.hideUp)); };
   // y, donde el cráneo es más cuadrado que su óvalo (la nuca, contra el cuello), lo que asoma es pelo y no piel
-  const under = mul(ink, K.shade * 0.6), tint = (p) => (Y.under && p[0] < axis[0] && p[1] > rowY(curve(Y.under, Math.abs(Math.atan2(p[2] - axis[1], p[0] - axis[0])) / RAD)) ? under : null);
+  const under = mul(ink, K.shade * 0.6), tint = (p) => (roots.some((q) => p[0] < q[0] + 0.9 && Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < Y.braids.r * 2.1) || Y.under && p[0] < axis[0] && p[1] > rowY(curve(Y.nape, Math.abs(Math.atan2(p[2] - axis[1], p[0] - axis[0])) / RAD)) ? under : null);
   return { ...G.mesh(), hides, tint };
 }
