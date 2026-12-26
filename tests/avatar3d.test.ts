@@ -117,6 +117,16 @@ describe("the body", () => {
     }
   });
 
+  it("wraps each braid with a tie that faces outwards", () => {
+    const m = A.carveAvatar({ ...base, bag: null, accessories: [], hair: { style: "braids", color: "#47302a" } } as any) as any, tie = [1, 3, 5].map((i) => parseInt(T.voxel.hair.tie.slice(i, i + 2), 16) / 255);
+    const at = (i: number) => [0, 1, 2].map((k) => m.positions[i * 3 + k]), red = (i: number) => Math.abs(m.colors[i * 3] / m.colors[i * 3 + 1] - tie[0] / tie[1]) < 0.4 && Math.abs(m.colors[i * 3] / m.colors[i * 3 + 2] - tie[0] / tie[2]) < 0.6;
+    for (const side of [1, -1]) {
+      const tris: number[][][] = []; for (let i = 0; i < m.indices.length; i += 3) { const t = [...m.indices.slice(i, i + 3)] as number[]; if (t.every(red) && t.every((v) => at(v)[2] * side > 0 && at(v)[1] > m.joints[A.BONES.indexOf("chest")][1])) tris.push(t.map(at)); }
+      expect(tris.length).toBeGreaterThan(8); const all = tris.flat(), o = [0, 1, 2].map((k) => all.reduce((n, p) => n + p[k], 0) / all.length);
+      for (const [a, b, c] of tris) { const u = b.map((v, k) => v - a[k]), w = c.map((v, k) => v - a[k]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]; expect(n[0] * (a[0] - o[0]) + n[2] * (a[2] - o[2])).toBeGreaterThan(0); }
+    }
+  });
+
   it("lets the hair fall over the body, whatever its build, and swing with the step", () => {
     for (const style of ["bob", "long", "wavy", "braids"]) for (const weight of [-2, 0, 2]) {
       const m = A.carveAvatar({ ...base, bag: null, weight, hair: { style, color: "#7a4a2a" } } as any) as any, name = (i: number) => A.BONES[m.skin[i]], body = new Map<string, number>(), chin = m.joints[A.BONES.indexOf("head")][1];

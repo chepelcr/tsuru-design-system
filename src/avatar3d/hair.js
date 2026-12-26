@@ -113,7 +113,7 @@ export function sculptHair({ profile, skull, chin, crown, cover, joints: J, B, b
         const w = Math.atan2(p[2] - axis[1], p[0] - axis[0]), narrow = hang ? (Y.taper ?? 0.5) * smooth(1 - left / Math.max(1, l * 0.3)) * u * half * 5 : 0, sx = -Math.sin(w), sz = Math.cos(w), slide = wave * 0.7 - narrow;
         const g = [p[0] + n[0] * v + sx * slide, p[1] + n[1] * v, p[2] + n[2] * v + sz * slide], b = bonesAt(p, a0); // el mechón entero va con una sola cadena
         if (Y.braids && deg > Y.braids.tieFrom) { // …y al final se junta con los demás y entra por la liga
-          const T = Y.braids, tie = ties[a0 > 0 ? 0 : 1], m = smooth(1 - left / T.joinCells), side = clamp((deg + u * half / RAD - T.a0) / 76, -1, 1) * T.r * 0.62, ta = Math.atan2(tie[2] - axis[1], tie[0] - axis[0]), out1 = (v - Y.volume * 0.5) * 0.4, to = [tie[0] - Math.sin(ta) * side * Math.sign(a0) + Math.cos(ta) * out1, tie[1] + T.tieCells * 0.5 + 0.9, tie[2] + Math.cos(ta) * side * Math.sign(a0) + Math.sin(ta) * out1];
+          const T = Y.braids, tie = ties[a0 > 0 ? 0 : 1], m = smooth(1 - (left - 1.1) / T.joinCells), side = clamp((deg + u * half / RAD - T.a0) / 76, -1, 1) * T.r * 1.05, ta = Math.atan2(tie[2] - axis[1], tie[0] - axis[0]), out1 = (v - Y.volume * 0.5) * 1.5, to = [tie[0] - Math.sin(ta) * side * Math.sign(a0) + Math.cos(ta) * out1, tie[1] + Math.min(left, 1.1), tie[2] + Math.cos(ta) * side * Math.sign(a0) + Math.sin(ta) * out1];
           for (let d = 0; d < 3; d++) g[d] = mix(g[d], to[d], m);
         }
         if (hangs) { const d = mix(0.5, 0.02, 1 - tip) + (Y.curl || 0) * 0.3, e = v - d; (inner[j] ??= []).push(hang > 0 || p[1] < c[1] ? G.point([p[0] + n[0] * e + sx * slide, p[1] + n[1] * e, p[2] + n[2] * e + sz * slide], ...b) : -1); }
@@ -135,8 +135,8 @@ export function sculptHair({ profile, skull, chin, crown, cover, joints: J, B, b
     pts.forEach((q, i) => {
       const e = pts[Math.min(pts.length - 1, i + 1)].p, d = pts[Math.max(0, i - 1)].p, t = [e[0] - d[0], e[1] - d[1], e[2] - d[2]], l = Math.hypot(...t) || 1, z = [-Math.sin(a), 0, Math.cos(a)], tt = t.map((v) => v / l), x = [z[1] * tt[2] - z[2] * tt[1], z[2] * tt[0] - z[0] * tt[2], z[0] * tt[1] - z[1] * tt[0]];
       const R = Array.from({ length: n }, (_, k) => { const g = k / n * TAU, lat = Math.cos(g), r = q.r * (q.flat ? 1 : 1 + plait * (Math.sin(i * Math.PI / 2 + (lat > 0 ? 0 : Math.PI)) * Math.abs(lat)) - plait * 0.8 * (Math.abs(lat) < 0.2 ? 1 : 0)), p = q.p.map((v, d1) => v + z[d1] * lat * r + x[d1] * Math.sin(g) * r); return G.point(p, ...bonesAt(q.p, a, chain)); });
-      if (last) for (let k = 0; k < n; k++) { const m = (k + 1) % n, lat = Math.cos((k + 0.5) / n * TAU), deep = plait && (i + (lat > 0 ? 0 : 2)) % 4 === 0; G.face([last[k], last[m], R[m], R[k]], q.ink || (q.comb && k % 2 ? mul(ink, K.grooveShade) : deep ? mul(ink, K.grooveShade * 1.6) : ink)); }
-      if (i === 0 || i === pts.length - 1) { const o = G.point(q.p, ...bonesAt(q.p, a, chain)); for (let k = 0; k < n; k++) { const m = (k + 1) % n; G.face(i ? [R[k], R[m], o] : [o, R[m], R[k]], q.ink || ink); } }
+      if (last) for (let k = 0; k < n; k++) { const m = (k + 1) % n, lat = Math.cos((k + 0.5) / n * TAU), deep = plait && (i + (lat > 0 ? 0 : 2)) % 4 === 0; G.face([last[k], R[k], R[m], last[m]], q.ink || (deep ? mul(ink, K.grooveShade * 1.6) : ink)); }
+      if (i === 0 || i === pts.length - 1) { const o = G.point(q.flat ? [q.p[0], q.p[1] + q.r * 0.7, q.p[2]] : q.p, ...bonesAt(q.p, a, chain)); for (let k = 0; k < n; k++) { const m = (k + 1) % n; G.face(i ? [R[k], o, R[m]] : [o, R[k], R[m]], q.flat ? mul(ink, k % 2 ? K.grooveShade : 0) : q.ink || ink); } }
       last = R;
     });
   }
@@ -149,9 +149,6 @@ export function sculptHair({ profile, skull, chin, crown, cover, joints: J, B, b
     }
     for (let k = 0; k < 3; k++) { const q = pts.map((v) => v.p); pts.forEach((v, i) => { if (i > 1 && i < pts.length - 1) v.p = v.p.map((w, d) => (d === 1 ? w : (q[i - 1][d] + 2 * w + q[i + 1][d]) / 4)); }); } // sin quiebres en el hombro
     pts.at(-1).r = 0.75 * T.r; const p = pts.at(-1); pts.push({ p: [p.p[0], p.p[1] - 1.1, p.p[2]], r: 0.15, ink: null });
-    // el manojo: donde los mechones ya son uno solo, hasta la liga
-    const m = path(T.a0 * RAD * s, tie[1] + 4.2).at(-1), top = m.p.map((v, d) => v + m.n[d] * Y.volume * 0.5), bunch = [0, 0.35, 0.7, 1].map((f) => ({ p: top.map((v, d) => mix(v, d === 1 ? tie[1] : tie[d], d === 1 ? f : smooth(f))), r: T.r * [0.5, 0.95, 0.98, 0.78][Math.round(f * 3)], ink: null, flat: true, comb: true }));
-    rope(bunch, T.a0 * RAD * s, null);
     rope(pts, mix(T.a0, T.a1, 0.5) * RAD * s, s > 0 ? 1 : 2, T.plait);
   }
   // ——— EL MOÑO ———
@@ -162,6 +159,6 @@ export function sculptHair({ profile, skull, chin, crown, cover, joints: J, B, b
   // qué puntos del cráneo quedan tapados del todo: esas caras no se dibujan (`voxel.js`)
   const hides = (p) => { const a = Math.atan2(p[2] - axis[1], p[0] - axis[0]) / RAD; return Y.volume > 0.65 && !cover(p[1]) && [-20, 0, 20].every((d) => p[1] > rowY(Math.min(1, curve(Y.ends, Math.abs(((a + d + 540) % 360) - 180))) - K.hideUp)); };
   // y, donde el cráneo es más cuadrado que su óvalo (la nuca, contra el cuello), lo que asoma es pelo y no piel
-  const under = mul(ink, K.shade * 0.6), tint = (p) => (ties.some((q) => p[0] < q[0] + 0.9 && Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < Y.braids.r * 2.1) || Y.under && p[0] < axis[0] && p[1] > rowY(curve(Y.nape, Math.abs(Math.atan2(p[2] - axis[1], p[0] - axis[0])) / RAD)) ? under : null);
+  const under = mul(ink, K.shade * 0.6), tint = (p) => (ties.some((q) => p[0] < q[0] + 1.6 && Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < Y.braids.r * 2.1) || Y.under && p[0] < axis[0] && p[1] > rowY(curve(Y.nape, Math.abs(Math.atan2(p[2] - axis[1], p[0] - axis[0])) / RAD)) ? under : null);
   return { ...G.mesh(), hides, tint };
 }
