@@ -76,7 +76,7 @@ export function gaitPose(st, rig, out = restPose(), opts = {}) {
   const rot = out.rot;
   rot.fill(0);
   out.root[0] = out.root[1] = out.root[2] = 0;
-  out.legs = null;
+  out.offset = out.fit = null;
   const a = rig.hip - rig.knee, b = rig.knee - rig.ankle, L = a + b;
   const G0 = G.idle.grip + (G.run.grip - G.idle.grip) * smooth(clamp((st.speed - 2) / 1.6, 0, 1)); curlHand(rot, "R", Math.max(G0, rig.grips?.R || 0)); curlHand(rot, "L", Math.max(G0, rig.grips?.L || 0));
   if (opts.seated) { seatPose(rig, out, a, b, opts.feet); armsPose(rot, opts.arms, st.t, opts.ph); swayHair(st, rot, 0); return out; }
@@ -106,11 +106,12 @@ export function gaitPose(st, rig, out = restPose(), opts = {}) {
     // EN EL BANCO, RODILLAS EN ESCUADRA Y LOS PIES EN EL PISO DEL TRINEO (la raíz): con la canilla a plomo, a la
     // estatura del juego el pie atravesaba el piso
     if (bench && seated > 0.5) {
-      const [th, kn, ft] = seatedLegs(out, a, b, rig.hip + out.root[1] - rig.ankle, rig);
+      const { rot: [th, kn, ft], A, B } = seatedLegs(a, b, rig.hip + out.root[1] - rig.ankle, rig), k = clamp(seated * 2 - 1, 0, 1);
       for (const i of [10, 13]) {
         if ((i === 10 ? 1 : -1) === side && swing > 0) continue;
         rot[i * 3 + 2] = mix(rot[i * 3 + 2], th, seated); rot[(i + 1) * 3 + 2] = mix(rot[(i + 1) * 3 + 2], kn, seated);
         rot[(i + 2) * 3 + 2] = mix(rot[(i + 2) * 3 + 2], ft, seated);
+        legBox(out, rig, i, mix(a, A, k), mix(b, B, k), k);
       }
     }
     if (opts.rider.girthM && seated > 0) astride(rig, out, a, b, opts.rider, side);
@@ -118,6 +119,7 @@ export function gaitPose(st, rig, out = restPose(), opts = {}) {
   }
   if (DANCES[opts.arms]) DANCES[opts.arms](rig, out, a, b, opts.ph || 0, !!opts.reach && !opts.reach.R);
   else armsPose(rot, opts.arms, st.t, opts.ph);
+  for (const t of [10, 13]) if (!out.fit?.[t]) legBox(out, rig, t, a, b, 0); // andando también: la rodilla cierra en su ángulo
   swayHair(st, rot, opts.rider ? st.speed * (1 - opts.rider.seated) : st.speed, DANCES[opts.arms] ? opts.ph || 0 : null);
   return out;
 }
@@ -209,7 +211,7 @@ const DANCES = {
     for (const k of [4, 7]) arm(rot, k, mix(1.5, 0.1, shut), mix(0.7, 1.5, shut), 0.6);
   },
 };
-/** EN LA GRADA (sólo las piernas; el resto del cuerpo, `fans.js`): sentada como quien va en una moto o en bici (`seatedLegs`: el muslo largo desde detrás de la pelvis, la
+/** EN LA GRADA (sólo las piernas; el resto del cuerpo, `fans.js`): sentada como quien va en una moto o en bici (`seatedLegs`: el muslo largo desde la cadera, la
  *  rodilla al ras y la canilla a plomo hasta su piso), con el asiento en 0 en vez de los pies y el escalón de abajo a
  *  `sit.dropM`; las rodillas casi juntas. `sit`: `football.json`. */
 export function benchPose(rig, pose, sit) {
@@ -217,8 +219,6 @@ export function benchPose(rig, pose, sit) {
   const floor = [null, seat - sit.dropM / rig.cellM], rot = pose.rot;
   gaitPose(st, rig, pose, { seated: true, feet: { R: floor, L: floor } });
   for (const [t, s] of [[10, -1], [13, 1]]) rot[t * 3 + 1] = s * sit.kneesDeg * RAD;
-  const { thigh, knee, shift } = pose.legs;
-  pose.offset = { 10: [-shift, 0], 13: [-shift, 0], 11: [0, knee / thigh], 14: [0, knee / thigh] };
   pose.root[1] -= seat;
   return pose;
 }
@@ -237,33 +237,43 @@ function astride(rig, out, a, b, { seated, swing, girthM, stirrupM = 0 }, side) 
   out.root[1] += (rig.seatDrop || 0) * seated;
   // la planta, en el estribo (`stirrupM` sobre la raíz)
   const kS = mix(1, clamp((rig.hip + out.root[1] - rig.ankle - stirrupM / rig.cellM) / b, ...A.shinK), seated);
-  out.legs = { thigh: kT, shin: kS };
   for (const i of [10, 13]) {
     const sign = i === 10 ? 1 : -1, pass = sign === side ? swing : 0, put = (k, v) => { rot[k] = mix(rot[k], v, seated * (1 - pass)); };
     put(i * 3, 0); put(i * 3 + 1, -sign * A.yaw); put(i * 3 + 2, A.kneeDeg * RAD);
     put((i + 1) * 3, 0); put((i + 1) * 3 + 2, -A.kneeDeg * RAD);
     put((i + 2) * 3, 0); put((i + 2) * 3 + 1, sign * A.yaw); put((i + 2) * 3 + 2, 0);
+    legBox(out, rig, i, a * kT, b * kS, seated);
   }
 }
 
 /**
  * LAS PIERNAS DE QUIEN VA SENTADO, CON UN SOLO QUIEBRE: el muslo sale horizontal del asiento y la canilla baja en
- * escuadra hasta el piso. Las piernas de Tsuru son cortas (la cadera a `gait.scale.hipK` del alto): el muslo apenas
- * asomaba del torso, la canilla sobresalía delante de él —dos escalones— y no llegaba al piso. Sentada, el muslo
- * se alarga `seat.thighK`, la rodilla se corre atrás lo que la canilla sobresale (`voxel.js → shinFrontOf`) y la
- * canilla se alarga lo que falte para tocar el piso (hasta `seat.shinMaxK`): `out.legs` lleva los estirones y el
- * corrimiento para los huesos (`three/avatars.js`). Si el piso queda más arriba que la canilla, la rodilla sube.
+ * escuadra hasta el piso. Las piernas de Tsuru son cortas (la cadera a `gait.scale.hipK` del alto): sentada, el muslo mide
+ * `seat.thighK` veces lo suyo y la canilla lo que falte para tocar el piso (hasta `seat.shinMaxK`). `A` y `B`: de la cadera a la rodilla y de
+ * la rodilla al tobillo, en celdas, para `legBox`. Si el piso queda más arriba que la canilla, la rodilla sube.
  */
-function seatedLegs(out, a, b, h, rig) {
-  const S = G.seat, kT = S.thighK || 1, back = Math.min(rig.shinFront || 0, a * kT * 0.5);
-  const kS = clamp(h / b, 1, S.shinMaxK || 1);
-  // la rodilla corrida hacia atrás lo que la canilla sobresale delante de ella: el frente de la canilla queda al ras
-  // del final del muslo, y la silueta es una sola: muslo adelante y canilla abajo
-  // y EL MUSLO ARRANCA DETRÁS, donde termina la pelvis (`voxel.js → hipsBackOf`): la rodilla no se mueve, el muslo
-  // se alarga hacia atrás lo que se corre su arranque
-  const shift = rig.hipsBack || 0;
-  out.legs = { thigh: (a * kT + shift) / a, shin: kS, knee: back, shift };
-  return squareKnee(a * kT - back, b * kS, h);
+function seatedLegs(a, b, h, rig) {
+  const S = G.seat, long = a * (S.thighK || 1), A = long - Math.min(rig.leg?.shin.front || 0, long * 0.5), B = b * clamp(h / b, 1, S.shinMaxK || 1);
+  return { rot: squareKnee(A, B, h), A, B };
+}
+
+/**
+ * LA PIERNA SENTADA, DOS CAJAS EN ESCUADRA (`t`: el hueso del muslo): la rodilla a `A` celdas de la cadera y el tobillo a `B` de la rodilla. El
+ * muslo llega hasta el frente de la canilla y la canilla sube hasta el lomo del muslo, así que la rodilla cierra en esquina y las dos
+ * conservan su grueso. `k`: qué tan sentada va (la cadera). Se llama con la rodilla ya girada. El estirón es sólo de la piel de cada hueso (`skeleton.js → boneMatrices`, `fit`): heredado, le torcía la canilla.
+ */
+export function legBox(out, rig, t, A, B, k = 1) {
+  // cuánto pasa cada caja de la rodilla para cerrar justo en la esquina de afuera, según lo doblada que va
+  const turn = Math.abs(out.rot[(t + 1) * 3 + 2]), corner = (own, other) => (turn < 0.02 ? 0 : Math.max(0, (other - own * Math.abs(Math.cos(turn))) / Math.max(0.2, Math.sin(turn))));
+  const a = rig.hip - rig.knee, b = rig.knee - rig.ankle, L = rig.leg; if (!L) return;
+  const between = (up, down, top, low) => { const s = (top + low) / (up + down); return [s, top - s * up]; };
+  Object.assign((out.offset ??= {}), { [t + 1]: [0, a - A], [t + 2]: [0, b - B] });
+  Object.assign((out.fit ??= {}), {
+    // la cadera baja al ras del muslo y él arranca adentro de ella: por detrás se ve un solo bloque recto
+    ...(k && L.hips.down ? { 0: between(L.hips.up, L.hips.down, L.hips.up, mix(L.hips.down, L.thigh.back + rig.hipsAt, k)) } : null),
+    [t]: between(L.thigh.up, L.thigh.down, mix(L.thigh.up, G.seat.insideCells, k), A + corner(L.thigh.front, L.shin.front)),
+    [t + 1]: between(L.shin.up, L.shin.down, corner(L.shin.front, L.thigh.front), B + L.shin.down - b),
+  });
 }
 
 /**
@@ -398,26 +408,6 @@ function legsAndArms(st, rig, out, a, b, L) {
   return out;
 }
 
-/**
- * EL MUSLO ESTIRADO, CON LA RODILLA A CUALQUIER ÁNGULO (la bici). El estirón de un hueso le llega a sus hijos en el eje
- * del MUSLO, no en el de ellos: con la rodilla en escuadra sólo engorda la canilla, pero casi recta también la alarga y
- * la tuerce, y el pie pasaba de largo del pedal. Aquí se busca el giro y la escala propios de la canilla y del pie que,
- * con el estirón encima, los dejan donde los puso el IK, con su largo, su grueso y el pie plano (`skeleton.js → legScale`).
- */
-function stretchedLeg(out, ti, thigh, kn, kT, kS) {
-  const k2 = Math.atan2(kT * Math.sin(kn), Math.cos(kn)), c = Math.cos(k2), s = Math.sin(k2);
-  const sx = 1 / Math.hypot(c, kT * s), sy = kS / Math.hypot(s, kT * c);
-  // la matriz de la canilla en el mundo, en el plano de la marcha: giro del muslo · estirón · giro · escala
-  const ct = Math.cos(thigh), st = Math.sin(thigh);
-  const m = (x, y) => { const u = c * x * sx - s * y * sy, v = kT * (s * x * sx + c * y * sy); return [ct * u - st * v, st * u + ct * v]; };
-  const X = m(1, 0), Y = m(0, 1), det = X[0] * Y[1] - X[1] * Y[0];
-  // el pie: el giro que deja su largo horizontal
-  const ft = Math.atan2(-X[1] / det, Y[1] / det), cf = Math.cos(ft), sf = Math.sin(ft);
-  out.rot[(ti + 1) * 3 + 2] = k2;
-  out.rot[(ti + 2) * 3 + 2] = ft;
-  (out.legs.sides ??= {})[ti] = { shin: [sx, sy], foot: [1 / Math.hypot(...m(cf, sf)), 1 / Math.hypot(...m(-sf, cf))] };
-}
-
 /** Sentada: muslos al frente, canillas abajo, pies planos y las manos en el regazo. */
 function seatPose(rig, out, a, b, feet = null) {
   const rot = out.rot, S = G.seat;
@@ -426,6 +416,7 @@ function seatPose(rig, out, a, b, feet = null) {
     rot[ti * 3 + 2] = hip;
     rot[(ti + 1) * 3 + 2] = -knee;
     rot[(ti + 2) * 3 + 2] = -(hip - knee);
+    legBox(out, rig, ti, a, b);
   }
   // la cadera baja hasta que el tobillo, con el muslo al frente y la canilla abajo, queda donde estaba de pie
   // (en el suelo o en el apoyapiés): Δ = a·(cos θ − 1) + b·(cos(θ − κ) − 1)
@@ -436,28 +427,21 @@ function seatPose(rig, out, a, b, feet = null) {
   // hacia el punto con el mismo IK de dos huesos que el paso, y el pie queda plano
   if (feet) {
     const hy = rig.hip + out.root[1], hx = rig.hipX || 0;
-    // EN LA BICI (`hub`, el eje de los pedales): las MISMAS piernas de la gradería (`seatedLegs`) —el muslo sale largo y
-    // recto desde detrás de la pelvis, la rodilla en escuadra y la canilla a plomo—, medidas sobre el eje: con ese
-    // largo, los pies siguen su pedal y las rodillas suben y bajan solas
-    let kS = 1, kT = 1, shift = 0, back = 0;
-    if (feet.hub) {
-      shift = rig.hipsBack || 0; back = rig.shinFront || 0;
-      const A = clamp(feet.hub[0] - hx + shift, a, a * (S.thighK || 1) + shift);
-      kT = (A + back) / a;
-      kS = clamp((hy - feet.hub[1] - rig.ankle) / b, S.shinMinK, S.shinMaxK || 1);
-      out.legs = { thigh: kT, shin: kS, knee: back, shift };
-    }
+    // EN LA BICI (`hub`, el eje de los pedales): la rodilla queda sobre el eje y la canilla llega hasta él; con ese largo, los pies
+    // siguen su pedal y las rodillas suben y bajan solas
+    let A = a, B = b;
+    if (feet.hub) { A = clamp(feet.hub[0] - hx, a, a * (S.thighK || 1)); B = b * clamp((hy - feet.hub[1] - rig.ankle) / b, S.shinMinK, S.shinMaxK || 1); }
     for (const [side, ti] of [["R", 10], ["L", 13]]) {
       const f = feet[side];
       if (!f) continue;
       // sólo el piso (`x` null): rodilla en escuadra, el pie donde caiga
       if (f[0] == null) {
-        const [th, kn, ft] = seatedLegs(out, a, b, hy - (f[1] + rig.ankle), rig);
+        const Q = seatedLegs(a, b, hy - (f[1] + rig.ankle), rig), [th, kn, ft] = Q.rot; legBox(out, rig, ti, Q.A, Q.B);
         rot[ti * 3 + 2] = th; rot[(ti + 1) * 3 + 2] = kn; rot[(ti + 2) * 3 + 2] = ft;
         continue;
       }
-      const dx = f[0] - hx + shift, dy = f[1] + rig.ankle - hy;
-      const far = Math.hypot(dx, dy), A = a * kT - back, B = b * kS, d = Math.min(far, (A + B) * 0.9999);
+      const dx = f[0] - hx, dy = f[1] + rig.ankle - hy;
+      const far = Math.hypot(dx, dy), d = Math.min(far, (A + B) * 0.9999);
       const phi = Math.atan2(dx, -dy);
       const alpha = Math.acos(clamp((A * A + d * d - B * B) / (2 * A * d), -1, 1));
       const gamma = Math.acos(clamp((A * A + B * B - d * d) / (2 * A * B), -1, 1));
@@ -465,7 +449,7 @@ function seatPose(rig, out, a, b, feet = null) {
       rot[ti * 3 + 2] = thigh;
       rot[(ti + 1) * 3 + 2] = kn;
       rot[(ti + 2) * 3 + 2] = -(thigh + kn);
-      if (feet.hub) stretchedLeg(out, ti, thigh, kn, kT, kS);
+      legBox(out, rig, ti, A, B);
     }
   }
   for (const k of [4, 7]) {

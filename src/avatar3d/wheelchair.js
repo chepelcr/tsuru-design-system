@@ -18,6 +18,7 @@
 // chair3d`, en celdas del avatar. Puro: sin DOM.
 import TUNING from "./tuning.json";
 import { BONES, rigOf } from "./voxel.js";
+import { legBox } from "./gait.js";
 import { apply3, boneMatrices, reachArms } from "./skeleton.js";
 import { mixHex, tone } from "../pixel/raster";
 
@@ -108,6 +109,7 @@ function seatLegs(rig, pose, M) {
     pose.rot.set([0, 0, hip], ti * 3);
     pose.rot.set([0, 0, -knee], (ti + 1) * 3);
     pose.rot.set([0, 0, -(hip - knee)], (ti + 2) * 3);
+    legBox(pose, rig, ti, a, b);
   }
   pose.root[0] = 0; pose.root[2] = 0;
   pose.root[1] = a * (Math.cos(hip) - 1) + b * (Math.cos(hip - knee) - 1) + M.liftCells;
@@ -127,7 +129,7 @@ export function chairFit(carved, chair) {
   const M = C3.models[id], W = C3.wheel, rig = rigOf(carved);
   const pose = { rot: new Float32Array(BONES.length * 3), root: [0, 0, 0] };
   seatLegs(rig, pose, M);
-  const { M: Mb, T } = boneMatrices(carved.joints, pose), J = carved.joints, P = carved.positions, S = carved.skin;
+  const { M: Mb, T, at } = boneMatrices(carved.joints, pose), J = carved.joints, P = carved.positions, S = carved.skin;
   const low = new Set([B.hips, B.thighR, B.thighL]), trunk = new Set([B.hips, B.thighR, B.thighL, B.spine, B.chest]);
   const feet = new Set([B.footR, B.footL, B.toeR, B.toeL]), body = [];
   let seatY = Infinity, backX = Infinity, hipHalf = 0, footY = Infinity, footX0 = Infinity, footX1 = -Infinity, footHalf = 0, footIn = Infinity;
@@ -148,7 +150,7 @@ export function chairFit(carved, chair) {
   let half = hipHalf;
   for (let i = 0; i < body.length; i += 2) if (body[i] <= hubY + r) half = Math.max(half, body[i + 1]);
   const zW = half + W.clearCells + W.widthCells / 2 + r * Math.sin(camber);
-  const kneeX = T[B.shinR][0], hipX = T[B.hips][0], railZ = hipHalf + C3.frame.railOutCells;
+  const kneeX = at[B.shinR][0], hipX = at[B.hips][0], railZ = hipHalf + C3.frame.railOutCells;
   F = {
     model: id, M, r, hubY, hubX: hipX + M.axleCells, zW, camber, railZ,
     seatY, seatFront: Math.max(hipX + 1, kneeX - C3.frame.seatShortCells), backX,

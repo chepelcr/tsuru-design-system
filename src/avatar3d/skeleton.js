@@ -57,11 +57,12 @@ export function rotBetween(a, b) {
 
 /**
  * Los huesos posados: `M[b]` (giro y escala) y `T[b]` llevan un punto en reposo (celdas) a `M[b]·(v − J_b) + T[b]`.
- * `pose.offset[b]` = [x, y] corre el arranque de un hueso en el marco de su padre (las piernas de quien va sentado).
+ * `pose.offset[b]` = [x, y] corre el arranque de un hueso en el marco de su padre, y `pose.fit[b]` = [k, o] acomoda a lo largo SÓLO la
+ * piel de ese hueso (las piernas de quien va sentado, `gait.js → legBox`): sus hijos no lo heredan. `at[b]` es la articulación.
  * `R[b]` es el giro solo, para quien necesite el marco de un hueso sin su estiramiento.
  */
 export function boneMatrices(joints, pose) {
-  const n = BONES.length, M = new Array(n), R = new Array(n), T = new Array(n), S = pose.scale;
+  const n = BONES.length, M = new Array(n), R = new Array(n), T = new Array(n), S = pose.scale, at = T.slice();
   for (const b of BONE_ORDER) {
     const p = PARENT[b], Rl = rotXYZ(pose.rot[b * 3] || 0, pose.rot[b * 3 + 1] || 0, pose.rot[b * 3 + 2] || 0), J = joints[b];
     const Ml = S ? mul3(Rl, [S[b * 3], 0, 0, 0, S[b * 3 + 1], 0, 0, 0, S[b * 3 + 2]]) : Rl;
@@ -74,7 +75,12 @@ export function boneMatrices(joints, pose) {
     M[b] = mul3(M[p], Ml); R[b] = mul3(R[p], Rl);
     T[b] = [T[p][0] + o[0], T[p][1] + o[1], T[p][2] + o[2]];
   }
-  return { M, R, T };
+  for (let b = 0; b < n; b++) at[b] = T[b];
+  for (const b in pose.fit || {}) {
+    const [k, o] = pose.fit[b], m = M[b]; T[b] = [T[b][0] + m[1] * o, T[b][1] + m[4] * o, T[b][2] + m[7] * o];
+    M[b] = [m[0], m[1] * k, m[2], m[3], m[4] * k, m[5], m[6], m[7] * k, m[8]];
+  }
+  return { M, R, T, at };
 }
 
 /**
@@ -197,27 +203,4 @@ function fistOn(P, { along, r }, from, s, k) {
 function axisScale(r, k) {
   const ax = Math.abs(r[0]), ay = Math.abs(r[1]), az = Math.abs(r[2]);
   return ay >= ax && ay >= az ? [1, k, 1] : ax >= az ? [k, 1, 1] : [1, 1, k];
-}
-
-/**
- * Las piernas estiradas de quien va sentado (`pose.legs`, `gait.js → seatedLegs`) como escala por hueso: el muslo y la
- * canilla a lo largo de su hueso, devolviéndole a cada hijo el estirón de su padre. El pie va girado respecto de la
- * canilla (en el pedal): el estirón de ella le cae de sesgo, y se le devuelve por eje según su ángulo.
- */
-export function legScale(pose) {
-  const { thigh: kT, shin: kS } = pose.legs, scale = new Float32Array(BONES.length * 3).fill(1);
-  for (const t of [10, 13]) {
-    const own = pose.legs.sides?.[t]; // la pierna estirada con la rodilla a cualquier ángulo (`gait.js → stretchedLeg`)
-    if (own) {
-      scale.set([1, kT, 1], t * 3);
-      scale.set([...own.shin, 1], (t + 1) * 3);
-      scale.set([...own.foot, 1], (t + 2) * 3);
-      continue;
-    }
-    const sn = Math.sin(pose.rot[(t + 2) * 3 + 2]) ** 2;
-    scale.set([1, kT, 1], t * 3);
-    scale.set([1 / kT, kS, 1], (t + 1) * 3);
-    scale.set([1 / (1 + (kS - 1) * sn), 1 / (1 + (kS - 1) * (1 - sn)), 1], (t + 2) * 3);
-  }
-  return scale;
 }

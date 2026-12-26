@@ -12,7 +12,7 @@ import {
 } from "three";
 import TUNING from "./tuning.json";
 import { BONES, PARENT, rigOf, statureOf } from "./voxel.js";
-import { holdCells, reachArms, legScale } from "./skeleton.js";
+import { holdCells, reachArms } from "./skeleton.js";
 import { costumePieces, costumeReach, heldPieces, heldReach, robedBody } from "./costumes.js";
 import { chairMeshes, seatInChair } from "./wheelchair.js";
 import { modelFor, pumpModels } from "./models.js";
@@ -43,6 +43,8 @@ export function buildGeometry(carved) {
 
 
 const bf = new Vector3(), bu = new Vector3(), bs = new Vector3(), bm = new Matrix4();   // el marco de quien va en un asiento
+const LEGS = ["shinR", "footR", "shinL", "footL"].map((b) => BONES.indexOf(b));
+
 /** `jumpRate`: how fast someone who jumps goes up and down (radians per unit of `o.ph`). */
 export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 } = {}) {
   const material = applyLamps(new MeshLambertMaterial({ vertexColors: true }));
@@ -334,16 +336,6 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
       gaitPose(gait, rig, pose, { rider: o.rider, seated: o.seated || !!o.chair, arms: o.arms, ph: o.ph, feet, reach: o.reach });
       // LAS MANOS A UN PUNTO (el manubrio, el timón): `reach` en metros de su marco (adelante, arriba, a su derecha)
       pose.scale = null;
-      let knees = 0, thighBack = 0;
-      // SENTADA CON LAS PIERNAS ESTIRADAS (`gait.js → seatedLegs`): el muslo y la canilla a lo largo de su hueso. El
-      // estirón del muslo le engordaría la canilla (que va a 90° de él) y el de la canilla, el pie: se devuelven
-      if (pose.legs) {
-        // (con la rodilla a 90°, el largo del muslo cae en el espesor de la canilla)
-        const { thigh: kT, knee: back = 0, shift = 0 } = pose.legs;
-        thighBack = shift;
-        pose.scale = legScale(pose);
-        knees = back / kT; // la rodilla, `back` celdas más cerca de la cadera (en el marco del muslo, que va estirado)
-      }
       // EN SU SILLA DE RUEDAS (`avatar/wheelchair.js`): sentada en ella y, sin otro papel para los brazos, con las
       // manos en el aro de empuje, que van con la rueda lo que la silla avanzó
       const travel = (p.dist || 0) / cellM;
@@ -361,12 +353,8 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
         p.bones[i].scale.set(S ? S[i * 3] : 1, S ? S[i * 3 + 1] : 1, S ? S[i * 3 + 2] : 1);
       }
       p.bones[0].position.set(p.rest[0].x + pose.root[0], p.rest[0].y + pose.root[1], p.rest[0].z + pose.root[2]);
-      for (const s of ["R", "L"]) {
-        const i = BONES.indexOf("shin" + s), t = BONES.indexOf("thigh" + s);
-        p.bones[i].position.set(p.rest[i].x, p.rest[i].y + knees, p.rest[i].z);
-        // el muslo arranca detrás de la pelvis (`gait.js → seatedLegs`)
-        p.bones[t].position.set(p.rest[t].x - thighBack, p.rest[t].y, p.rest[t].z);
-      }
+      // SENTADA, LA RODILLA Y EL TOBILLO SE CORREN (`gait.js → legBox`)
+      for (const i of LEGS) { const f = pose.offset?.[i]; p.bones[i].position.set(p.rest[i].x + (f?.[0] || 0), p.rest[i].y + (f?.[1] || 0), p.rest[i].z); }
       chairOf(p, o.chair, carved, travel);
       towelOf(p, o.towel, o, cellM * shape.rig.crown);
       rodOf(p, o.rod, shape, o.facing);
@@ -375,7 +363,7 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
       p.dressed = !!(p.dress?.length || p.held?.length || p.chair || p.rod || p.helmet);
       if (p.dressed !== !!p.root.parent) { if (p.dressed) group.add(p.root); else group.remove(p.root); }
       p.root.updateMatrixWorld(true);
-      batch.pose(p.it, p.bones, shape.joints);
+      batch.pose(p.it, p.bones, shape.joints, pose.fit);
       p.px = o.X; p.py = o.Y; p.pz = o.Z; p.posed = frame;
       return true;
     },

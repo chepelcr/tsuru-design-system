@@ -75,7 +75,7 @@ describe("carving", () => {
   it("keeps the default person as it is", () => {
     const m = A.carveAvatar(base) as any;
     const hash = createHash("sha1").update(new Uint8Array(m.positions.buffer)).update(new Uint8Array(m.colors.buffer)).digest("hex");
-    expect(hash.slice(0, 12)).toMatchInlineSnapshot(`"aa7f0934183d"`);
+    expect(hash.slice(0, 12)).toMatchInlineSnapshot(`"9966c8238968"`);
   });
 
   it("plants the hands where it is asked to", () => {
@@ -114,6 +114,21 @@ describe("the body", () => {
       expect(Math.abs(foot[0] - leg[0]), `${what}: talón`).toBeLessThan(0.75);
       expect(foot[1] - leg[1], `${what}: punta`).toBeGreaterThan(1.5);
       expect(Math.abs((foot[2] + foot[3] - leg[2] - leg[3]) / 2), `${what}: centro`).toBeLessThan(0.8);
+    }
+  });
+
+  it("sits in boxes: a straight back under the trunk, and shins as thick as standing at any turn of the pedals", () => {
+    for (const weight of [-2, 0, 2]) {
+      const m = A.carveAvatar({ ...base, bag: null, weight } as any) as any, rig = { ...A.rigOf(m), cellM: 0.05 } as any, still = span(m, ["shinR"], 0);
+      const hub = [6, 1]; const poses = [undefined, ...[0, 1, 2, 3, 4, 5].map((i) => { const a = (i * Math.PI) / 3, f = [hub[0] + 2 * Math.cos(a), hub[1] + 2 * Math.sin(a)]; return { hub, R: f, L: f }; })];
+      for (const feet of poses) {
+        const pose = A.gaitPose(A.newGait(), rig, undefined, { seated: true, feet } as any) as any, { M, T, at } = A.boneMatrices(m.joints, pose) as any, shin = A.BONES.indexOf("shinR"), low = { hips: 99, thighR: 99 } as any, back = { hips: 99, thighR: 99 } as any;
+        // el hueso de la canilla no se tuerce: su grueso sigue a escuadra con su largo
+        const c = [0, 1].map((q) => [M[shin][q], M[shin][3 + q], M[shin][6 + q]]); expect(Math.abs(c[0][0] * c[1][0] + c[0][1] * c[1][1] + c[0][2] * c[1][2])).toBeLessThan(1e-6); expect(Math.hypot(...(c[0] as [number, number, number])) * still).toBeCloseTo(still, 5);
+        for (let i = 0; i < m.skin.length; i++) { const n = A.BONES[m.skin[i]]; if (!(n in low)) continue; const b = m.skin[i], v = [0, 1, 2].map((q) => m.positions[i * 3 + q] - m.joints[b][q]), at2 = (r: number) => M[b][r * 3] * v[0] + M[b][r * 3 + 1] * v[1] + M[b][r * 3 + 2] * v[2] + T[b][r]; low[n] = Math.min(low[n], at2(1)); back[n] = Math.min(back[n], at2(0)); }
+        expect(back.thighR, "el muslo no asoma por detrás").toBeGreaterThanOrEqual(back.hips - 0.01);
+        if (!feet) { expect(Math.abs(low.hips - low.thighR), "cadera y muslo al ras").toBeLessThan(0.6); expect(at[shin][0]).toBeGreaterThan(at[0][0]); }
+      }
     }
   });
 

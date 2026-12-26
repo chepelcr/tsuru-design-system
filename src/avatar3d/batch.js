@@ -104,13 +104,13 @@ export function createPeopleBatch(group, material) {
     },
     show(it, on) { if (it.home && it.on !== on) { it.on = on; it.home.page.mesh.setVisibleAt(it.id, on); } },
     /** Los huesos de alguien, ya puestos en el mundo, contra su postura de reposo (`rest`: dónde nace cada uno en el cuerpo). */
-    pose(it, list, joints) {
+    pose(it, list, joints, fit = null) {
       for (let b = 0; b < NB; b++) {
-        const e = list[b].matrixWorld.elements, J = joints[b], o = (it.row * WIDE + b * 3) * 4;
+        const e = list[b].matrixWorld.elements, J = joints[b], o = (it.row * WIDE + b * 3) * 4, F = fit?.[b], k = F ? F[0] : 1, far = F ? F[1] : 0;
         for (let i = 0; i < 3; i++) {
-          const x = e[i], y = e[4 + i], z = e[8 + i];
+          const x = e[i], y = e[4 + i] * k, z = e[8 + i];
           data[o + i * 4] = x; data[o + i * 4 + 1] = y; data[o + i * 4 + 2] = z;
-          data[o + i * 4 + 3] = e[12 + i] - (x * J[0] + y * J[1] + z * J[2]) - origin.getComponent(i);
+          data[o + i * 4 + 3] = e[12 + i] + e[4 + i] * far - (x * J[0] + y * J[1] + z * J[2]) - origin.getComponent(i);
         }
       }
     },

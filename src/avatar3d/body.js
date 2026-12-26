@@ -77,7 +77,7 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
    * Un tubo vertical por las filas de `rows`. `shape(t, h, piel)` → { k: [ancho, fondo], front, back, up } deforma cada anillo; `bones(p, t)` →
    * [hueso, segundo, cuánto]. `cap`/`floor` cierran arriba y abajo con un domo de ese alto. `lip`: la orilla de la ropa sobre la piel.
    */
-  function tube(id, rows, { nx, ny, exp, shape, bones, cap = 0, floor = 0, capInk = null, lining = 0 }) {
+  function tube(id, rows, { nx, ny, exp, shape, bones, cap = 0, floor = 0, capInk = null, floorInk, lining = 0 }) {
     if (!rows.length) return;
     const w = Math.max(...rows.map((q) => q.x1 - q.x0 + 1)), d = Math.max(...rows.map((q) => q.y1 - q.y0 + 1)); nx ??= Math.max(3, w); ny ??= Math.max(3, d);
     const O = outline(nx, ny, exp), n = rows.length, M = O.at.length, rings = [], inner = [];
@@ -103,7 +103,7 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
       band(top, low, rows[j]); top = low;
       if (edge) { const next = ring(j + 1, j + 1); band(low, next, rows[isSkin(id, rows[j].r) ? j + 1 : j]); top = next; }
     }
-    if (floor) dome(top, n, n - 1, -floor, under(ink(id, Math.round((rows[n - 1].x0 + rows[n - 1].x1) / 2), rows[n - 1].y0, rows[n - 1].r, 2)));
+    if (floor) dome(top, n, n - 1, -floor, floorInk !== undefined ? floorInk : under(ink(id, Math.round((rows[n - 1].x0 + rows[n - 1].x1) / 2), rows[n - 1].y0, rows[n - 1].r, 2)));
     // el forro, que nadie mira de cerca, con la cuarta parte de las caras
     if (lining) for (let j = 0; j < n; j += 2) for (let i = 0; i < M; i += 2) { const e = (i + 2) % M, d = Math.min(n, j + 2); G.face([inner[j][i], inner[j][e], inner[d][e], inner[d][i]], under(colour(i, rows[j]))); }
     return rings;
@@ -125,7 +125,7 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
   // ——— EL TORSO: del pecho a la cadera baja parejo; en cuadritos, una cintura que se mete medio cuadrito se ve como un hueco ———
   const T = K.torso, half = torso.length ? Math.max(...torso.map((q) => (q.x1 - q.x0 + 1) / 2)) : 6;
   tube("torso", torso, {
-    exp: T.exp, cap: T.capCells, floor: 0.35,
+    exp: T.exp, cap: T.capCells, floor: 0.35, floorInk: null, // la tapa de abajo, de la misma tela: del color de la piel se leía como una rendija
     shape: (t) => ({ k: [curve(T.width, t) * (1 + fat * T.fatK * bump(t, 0.68, 0.42)), curve(T.depth, t)], front: belly(t, build) + T.chest * bump(t, 0.27, 0.24), back: fat * 0.3 * bump(t, 0.4, 0.4) }),
     bones: (p, t) => {
       const lat = Math.abs(p[2]) / half, sh = smooth((lat - 0.5) / 0.4) * smooth((0.34 - t) / 0.3); if (sh > 0.02) return [B.chest, p[2] > 0 ? B.clavicleR : B.clavicleL, 0.75 * sh];
@@ -137,16 +137,19 @@ export function sculptBody({ profile, rowsOf, ink, isSkin, joints: J, B, P, W, l
   if (neck.length) tube("neck", reach(neck, 1, 1), { exp: 2, nx: 6, ny: 6, shape: (t) => ({ up: () => lift * (1 - t), shift: -K.neck.backFat * fat * (1 - 0.6 * t), k: [K.neck.k * (1 + 0.42 * fat - 0.12 * thin) * (1 + 0.16 * t), K.neck.k * (1 + K.neck.deepFat * fat - 0.1 * thin)] }), bones: (p, t) => (t < 0.45 ? [B.neck, B.head, 0.5] : [B.neck, B.chest, smooth((t - 0.45) / 0.5)]) });
   // ——— LA CADERA: entra en el torso, y abajo se cierra entre las piernas ———
   const H = K.hips;
-  if (hips.length) tube("hips", reach(hips, 1, 0), { exp: H.exp, floor: H.crotch, shape: (t) => ({ k: [curve(H.width, t) * (1 + 0.05 * fat) * (t ? 1 : 0.84), H.depth * (t ? 1 : 0.8)], front: belly(1, build) * (t ? 0.8 : 0.4) * (1 - t), back: (H.glute + 0.35 * fat - 0.25 * thin) * bump(t, 0.6, 0.7) }), bones: (p, t) => [B.hips, p[2] > 0 ? B.thighR : B.thighL, 0.4 * smooth((t - 0.45) / 0.55) * smooth(Math.abs(p[2]) / 2.5)] });
+  if (hips.length) tube("hips", reach(hips, 1, 0), { exp: H.exp, floor: H.crotch, shape: (t) => ({ k: [curve(H.width, t) * (1 + 0.05 * fat), H.depth], front: belly(1, build) * (t ? 0.8 : 0.4) * (1 - t), back: (H.glute + 0.35 * fat - 0.25 * thin) * bump(t, 0.6, 0.7) }), bones: () => [B.hips] });
 
   for (const [s, sign] of [["R", 1], ["L", -1]]) {
     const b = (n) => B[n + s], j = (n) => J[b(n)];
-    // ——— LA PIERNA: sube hasta dentro de la cadera y baja hasta dentro del zapato ———
+    // ——— LA PIERNA: dos cajas rectas que se traslapan `kneeCells` en la rodilla, el muslo hasta dentro de la cadera y la canilla hasta
+    // dentro del zapato. Cada una va entera en su hueso: dobladas, encajan en esquina y ninguna se angosta. La canilla
+    // va un pelo más delgada: con los mismos puntos que el muslo, `pixelate` las pegaba y al doblarse quedaba un triángulo entre las dos ———
     const leg = rowsOf(`leg${s}`), L = K.leg;
     if (leg.length) {
-      const hip = j("thigh")[1], knee = j("shin")[1], ankle = j("foot")[1], Y = (r) => P(0, 0, r)[1], rows = reach(leg, 1, 1), long = Y(rows[0].r) - Y(rows.at(-1).r + 1);
-      tube(`leg${s}`, rows, { exp: L.exp, nx: 4, ny: 4, cap: 0.5, shape: (t, m, skin) => { const y = Y(rows[0].r) - t * long, q = y > knee ? 1 - (y - knee) / Math.max(0.1, hip - knee) : 1 + (knee - y) / Math.max(0.1, knee - ankle), k = curve(skin ? L.skin : L.cloth, clamp(q, 0, 2)) * (1 + fat * 0.1 * bump(q, 0.1, 1)), min = (v) => Math.max(k, L.minHalf / v); return { k: [min(m[2]), min(m[3])], back: skin || thin ? L.calf * bump(q, 1.35, 0.5) : L.calf * 0.4 * bump(q, 1.35, 0.5), side: 0 }; },
-        bones: (p) => { const y = p[1]; if (y > hip - 1.2) return [b("thigh"), B.hips, 0.55 * smooth((y - hip + 1.2) / 2.2)]; if (y > (knee + ankle) / 2) return [b("thigh"), b("shin"), bend(y, knee, K.bandCells)]; return [b("shin"), b("foot"), bend(y, ankle, 0.9)]; } });
+      const hip = j("thigh")[1], knee = j("shin")[1], ankle = j("foot")[1], Y = (r) => P(0, 0, r)[1], rows = reach(leg, 1, 1), e = L.kneeCells - 0.01;
+      const box = (part, bones, more, own = 1) => tube(`leg${s}`, part, { exp: L.exp, nx: 4, ny: 4, cap: 0.1, floorInk: null, ...more, bones, shape: (t, m, skin) => { const k = (skin ? L.skin : L.cloth) * (1 + fat * 0.1) * own, min = (v) => Math.max(k, L.minHalf * own / v); return { k: [min(m[2]), min(m[3])] }; } });
+      box(rows.filter((q) => Y(q.r) > knee - e), () => [b("thigh")], { cap: 0.5, floor: 0.1 });
+      box(rows.filter((q) => Y(q.r) - 1 < knee + e), (p) => [b("shin"), b("foot"), bend(p[1], ankle, 0.9)], {}, 0.996);
     }
     // ——— EL BRAZO: el hombro es una bola alrededor de su articulación, así levante el brazo como lo levante sigue dentro del torso ———
     const arm = rowsOf(`arm${s}`).filter((q) => P(0, 0, q.r)[1] > j("hand")[1] + 0.01), A = K.arm;

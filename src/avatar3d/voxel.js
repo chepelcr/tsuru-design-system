@@ -94,7 +94,7 @@ export const hipRows = (carved) => carved.joints[BONES.indexOf("thighR")][1];
 export function rigOf(carved) {
   const at = (name) => carved.joints[BONES.indexOf(name)];
   return { hip: hipRows(carved), hipX: at("thighR")[0], hipZ: Math.abs(at("thighR")[2]), knee: at("shinR")[1], ankle: at("footR")[1], tall: carved.tall, crown: carved.crown,
-    seatDrop: seatDropOf(carved), build: carved.build, ball: Math.max(1, at("toeR")[0] - at("footR")[0]), grips: carved.grips, shinFront: shinFrontOf(carved), hipsBack: hipsBackOf(carved) };
+    seatDrop: seatDropOf(carved), build: carved.build, ball: Math.max(1, at("toeR")[0] - at("footR")[0]), grips: carved.grips, leg: legOf(carved), hipsAt: at("hips")[1] - at("thighR")[1] };
 }
 
 /** LAS PATILLAS DE LOS ANTEOJOS (`voxel.eyewear`): del lente a la oreja, pegadas a la cabeza y por debajo del pelo. */
@@ -124,25 +124,15 @@ function temples(profile, head, drawn, floor, earFront) {
   const n = out.p.length / 3; return { positions: new Float32Array(out.p), normals: new Float32Array(out.n), colors: new Float32Array(out.c), skin: new Uint8Array(n).fill(B.head), indices: new Uint32Array(out.i) };
 }
 
-/** CUÁNTO SE EXTIENDE LA PELVIS DETRÁS DE LA ARTICULACIÓN DEL MUSLO (celdas): sentada, el muslo acostado arranca en
- *  la articulación y la pelvis, más delgada, queda atrás y más alta — un escalón. `gait.js → seatedLegs` arranca
- *  el muslo desde ahí, y cadera y muslo se leen como un solo bloque sobre el asiento. */
-function hipsBackOf(carved) {
-  if (!carved.positions || !carved.skin) return 0;
-  const hips = BONES.indexOf("hips"), J = carved.joints[BONES.indexOf("thighR")], P = carved.positions;
-  let back = 0;
-  for (let i = 0; i < carved.skin.length; i++) if (carved.skin[i] === hips) back = Math.max(back, J[0] - P[i * 3]);
-  return back;
-}
-
-/** CUÁNTO SOBRESALE LA CANILLA DELANTE DE LA RODILLA (celdas): sentada, eso asoma más allá del final del muslo y
- *  la silueta baja en dos escalones; `gait.js → seatedLegs` corre la rodilla eso hacia atrás. */
-function shinFrontOf(carved) {
-  if (!carved.positions || !carved.skin) return 0;
-  const shin = BONES.indexOf("shinR"), J = carved.joints[shin], P = carved.positions;
-  let front = 0;
-  for (let i = 0; i < carved.skin.length; i++) if (carved.skin[i] === shin) front = Math.max(front, P[i * 3] - J[0]);
-  return front;
+/** LA PIERNA, MEDIDA (celdas): el muslo y la canilla son dos cajas que se traslapan en la rodilla. De cada una, hasta dónde sube y baja
+ *  desde su articulación (`up`, `down`) y cuánto sale adelante y atrás (`front`, `back`); y lo mismo de la cadera, que sentada baja al ras del muslo. Con eso `gait.js → legBox` las encaja en escuadra al sentarse. */
+const legs = new WeakMap();
+function legOf(carved) {
+  if (!carved.positions || !carved.skin) return null;
+  let L = legs.get(carved); if (L) return L;
+  const of = (name) => { const b = BONES.indexOf(name), J = carved.joints[b], P = carved.positions, q = { up: 0, down: 0, front: 0, back: 0 }; for (let i = 0; i < carved.skin.length; i++) if (carved.skin[i] === b && (b || !carved.blend?.[i])) { const y = P[i * 3 + 1] - J[1]; q.up = Math.max(q.up, y); q.down = Math.max(q.down, -y); q.front = Math.max(q.front, P[i * 3] - J[0]); q.back = Math.max(q.back, J[0] - P[i * 3]); } return q; };
+  const hipBone = BONES.indexOf("hips"), dressed = carved.skin.some((b, i) => b === hipBone && carved.blend?.[i]); // la falda cuelga de la cadera: estirarla la bajaba hasta el suelo
+  legs.set(carved, L = { thigh: of("thighR"), shin: of("shinR"), hips: dressed ? { up: 0, down: 0 } : of("hips") }); return L.thigh.down && L.shin.down ? L : null;
 }
 
 /**
