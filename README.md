@@ -107,8 +107,9 @@ An app can sell clothes the catalog does not have. It registers the drawings onc
 draws it; none of it is stored in the account:
 
 ```js
-import { defineArt, useCarverWorker } from "@chepelcr/tsuru-design-system/avatar3d";
+import { defineArt, dressInGear, useCarverWorker } from "@chepelcr/tsuru-design-system/avatar3d";
 defineArt({ kits, wear, performers });
+const dressed = dressInGear(profile, { jersey: "puntarenas", headphones: true }); // what the shop sells, over the saved profile
 useCarverWorker(() => new Worker(new URL("./carver.js", import.meta.url), { type: "module" }));
 ```
 

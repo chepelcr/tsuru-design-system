@@ -196,6 +196,16 @@ describe("registered art", () => {
   const clear = () => A.defineArt({ kits: { test: null }, wear: { test: null }, performers: { test: null } } as any);
   afterEach(clear);
 
+  it("dresses in the game's gear without touching the person's own clothes", () => {
+    const before = JSON.stringify(base);
+    expect(A.dressInGear(base, {})).toBe(base);
+    const band = A.dressInGear({ ...base, accessories: [{ id: "cap" }, { id: "glasses" }] }, { suit: true, hat: "bandHat", drum: true }) as any;
+    expect(band.uniform).toBe(true);
+    expect(band.accessories.map((a: any) => a.id)).toEqual(["glasses", "bandHat", "drum"]);
+    expect((A.dressInGear(base, { drum: true, hat: "santa" }, true) as any).accessories.map((a: any) => a.id)).not.toContain("drum");
+    expect(JSON.stringify(base)).toBe(before);
+  });
+
   it("draws nothing for an id nobody registered", () => {
     const dressed: DressedProfile = { ...base, kit: { shirt: "nope", shorts: "nope" }, wear: ["nope"], performer: "nope" };
     expect(composeAvatar(dressed).cells).toEqual(composeAvatar(base).cells);

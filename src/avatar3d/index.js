@@ -15,7 +15,7 @@ export * from "./costumes.js";
 export { lanternMeshes, LANTERN_HEIGHT_CELLS } from "./lantern3d.js";
 export * from "./gait.js";
 export { kitColor, kitOf, wearKit } from "./kits.js";
-export { accessoryGroup, toggleAccessory, toggleWear, wearPieces } from "./wear.js";
+export { accessoryGroup, dressInGear, toggleAccessory, toggleWear, wearPieces } from "./wear.js";
 export { performerLook } from "./performers.js";
 export * from "./models.js";
 export { farBodies, fewerFaces } from "./lod.js";

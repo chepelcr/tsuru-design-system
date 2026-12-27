@@ -1,7 +1,8 @@
 // wear.js — LO QUE SE PONE ENCIMA DE TSURU: los audífonos, la camiseta sin mangas, la cadena y la pulsera de DJ
 // Urtech, que también se compran. El dibujo es data (`art.js → wear`) y `compose.ts` lo pinta de último, así que el 3D,
 // el 2D, el perfil y la tienda lo llevan sin saber de él. Un perfil lo lleva en `wear: [ids]`. Puro: sin DOM.
-import { wearArt } from "./art.js";
+import { wearArt, wearIds } from "./art.js";
+import { wearKit } from "./kits.js";
 import { catalog } from "../avatar/schema";
 
 export const accessoryGroup = (id) => catalog.slots.accessory.find((a) => a.id === id)?.group;
@@ -15,6 +16,28 @@ export function wearPieces(profile, ids) {
   const top = ids.map((id) => wearArt(id).top).find(Boolean);
   if (top) { if (out.dress) out.bottom = { id: "jeans" }; out.dress = null; out.top = top; }
   return out;
+}
+
+/**
+ * EL EQUIPO DE LA RUTA DEL CHURCHILL SOBRE UN PERFIL: `gear` = { suit, hat, drum, jersey, shorts, …piezas de `wear` }. No cambia el
+ * perfil: al quitarlo reaparece lo de siempre. `bare`: sin el tambor (quien maneja, quien va en un juego).
+ */
+export function dressInGear(profile, gear, bare = false) {
+  if (!profile || !gear) return profile;
+  const on = wearIds().filter((id) => gear[id]);
+  if (!(gear.hat || gear.suit || gear.drum || gear.jersey || gear.shorts || on.length)) return profile;
+  // la camiseta y la pantaloneta de fútbol van debajo: el uniforme de banda manda sobre ellas
+  const sport = !gear.suit && (gear.jersey || gear.shorts);
+  const out = sport ? wearKit(profile, { shirt: gear.jersey, shorts: gear.shorts }) : { ...profile };
+  if (gear.suit) Object.assign(out, {
+    uniform: true, dress: null, bag: null,
+    top: { id: "jacket", color: "#c52b3c" }, bottom: { id: "trousers", color: "#193354" }, shoes: { id: "boots", color: "#38222b" },
+  });
+  out.accessories = profile.accessories.filter((a) => !(gear.hat && accessoryGroup(a.id) === "head"));
+  if (gear.hat) out.accessories.push({ id: gear.hat, color: "#cc283a" });
+  if (gear.drum && !bare) out.accessories.push({ id: "drum", color: "#b52039" });
+  // el uniforme de banda tapa la camiseta y el gorro, los audífonos
+  return wearPieces(out, on.filter((id) => !(id === "sleeveless" && (gear.suit || gear.jersey)) && !(id === "headphones" && gear.hat)));
 }
 
 /** El equipo con una pieza puesta o quitada: los audífonos piden la cabeza libre; la camiseta sin mangas, el torso. */
