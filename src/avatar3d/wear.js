@@ -35,7 +35,7 @@ export function dressInGear(profile, gear, bare = false) {
   });
   out.accessories = profile.accessories.filter((a) => !(gear.hat && accessoryGroup(a.id) === "head"));
   if (gear.hat) out.accessories.push({ id: gear.hat, color: "#cc283a" });
-  if (gear.drum && !bare) out.accessories.push({ id: "drum", color: "#b52039" });
+  if (gear.drum && !bare) out.accessories.push({ id: "drum", color: "#bc2c37" });
   // el uniforme de banda tapa la camiseta y el gorro, los audífonos
   return wearPieces(out, on.filter((id) => !(id === "sleeveless" && (gear.suit || gear.jersey)) && !(id === "headphones" && gear.hat)));
 }

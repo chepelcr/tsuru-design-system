@@ -98,6 +98,30 @@ export function sculptGear({ profile, body, head = null, hair = null, hat = null
   const level = (pts, closed) => { for (let t = 0; t < 3; t++) { const N = pts.map((q) => q.n), n = pts.length; pts.forEach((q, i) => { q.n = unit(add(add(N[i], N[closed ? (i + n - 1) % n : Math.max(0, i - 1)], 0.8), N[closed ? (i + 1) % n : Math.min(n - 1, i + 1)], 0.8)); }); } };
   const soften = (pts, k = 1, closed = false) => { for (let t = 0; t < k; t++) { const P = pts.map((q) => q.p), n = pts.length; pts.forEach((q, i) => { if (!closed && (i === 0 || i === n - 1)) return; const a = P[(i + n - 1) % n], b = P[(i + 1) % n], m = add(add([0, 0, 0], add(a, b), 0.25), P[i], 0.5), up = dot(sub(m, P[i]), q.n); q.p = up < 0 ? add(m, q.n, -up) : m; }); } return pts; };
 
+  // ——— EL TAMBOR de la banda: redondo y derecho, contra el pecho, con sus paños de dos rojos, la cuerda en zigzag, los aros y las dos correas doradas
+  // sobre los hombros. Va aparte (`voxel.js`) porque es liso: no se arma en cuadritos ———
+  if (phase === "drum") {
+    if (!acc("drum")) return null;
+    const D = K.drum, inks = [rgb(pieceColor("accessory", acc("drum"))), rgb(D.dark)], cord = rgb(D.cord), gold = rgb(D.gold), b = [B.spine, B.chest, 0.5], up = [0, 1, 0], y = D.low + D.high / 2, H = D.high / 2;
+    // el frente de la panza de quien lo lleva, por lo que tapa el tambor: una persona robusta lo lleva más adelante
+    const belly = Math.max(3, ...[0, 0.25, 0.5, 0.75, 1].flatMap((t) => [-2, 0, 2].map((z) => skin([axis[0], D.low + D.high * t, z], [1, 0, 0])?.p[0] ?? 0))), o = [belly + D.gap + D.r, y, 0];
+    const n = D.sides, per = n / D.panels, ring = (v, r) => Array.from({ length: n }, (_, i) => { const g = i / n * TAU; return [o[0] + Math.cos(g) * r, y + v, Math.sin(g) * r]; });
+    for (let i = 0; i < D.panels; i++) { const at = (v) => Array.from({ length: per + 1 }, (_, k) => G.point(ring(v, D.r)[(i * per + k) % n], ...b)), lo = at(-H), hi = at(H); for (let k = 0; k < per; k++) G.face([lo[k], hi[k], hi[k + 1], lo[k + 1]], inks[i % 2 ? 0 : 1]); }
+    for (const [v, ink, flip] of [[H, rgb(D.skin), false], [-H, shade(inks[1], -0.4), true]]) { const R = ring(v, D.r).map((p) => G.point(p, ...b)), t = G.point([o[0], y + v, 0], ...b); R.forEach((q, i) => { const e = R[(i + 1) % n]; G.face(flip ? [q, e, t] : [e, q, t], ink); }); }
+    for (const v of [-H, H]) Q.along(ring(v, D.r).map((p) => ({ p, n: up, bones: b })), { w: D.hoop, t: D.hoop, ink: gold, sides: 6, closed: true });
+    const rim = (i, v) => ring(v, D.r + D.cordOut)[(i * per) % n], reach = H - D.cordIn;
+    for (let i = 0; i < D.panels; i++) Q.along([rim(i, i % 2 ? -reach : reach), rim(i + 1, i % 2 ? reach : -reach)].map((p) => ({ p, n: unit([p[0] - o[0], 0, p[2]]), bones: b })), { w: D.cordR, t: D.cordR, ink: cord, sides: 4 });
+    for (const s of [-1, 1]) {
+      // la correa sigue el cuerpo: sube por la espalda, pasa sobre el hombro, baja por el pecho y entra al aro de atrás
+      const wide = skin([axis[0], D.strapAt, 0], [0, 0, s])?.far ?? 5, z = s * Math.min(D.strapZ, wide - D.strapHalf - 0.4), from = [axis[0], D.strapAt, z], pts = [];
+      for (let a = 190; a >= 30; a -= 4) { const d = [Math.cos(a * RAD), Math.sin(a * RAD), 0], h = skin(from, d); if (h) pts.push({ p: add(h.p, h.n, D.strapT), n: h.n, bones: h.bones }); }
+      soften(pts, 2); level(pts);
+      const chest = pts.filter((q) => q.n[0] < 0.5 || q.p[1] > D.strapIn + 0.4), end = chest.at(-1), x = o[0] - Math.sqrt(D.r ** 2 - z * z);
+      chest.push({ p: [end.p[0], D.strapIn, z], n: unit([1, 1, 0]), bones: end.bones }, { p: [Math.max(x, end.p[0] + 0.3), D.strapIn, z], n: up, bones: b });
+      Q.along(chest, { w: D.strapHalf, t: D.strapT, ink: gold, flat: true });
+    }
+    return { ...G.mesh(), drum: { at: add(o, up, H), ax: up, r: D.r } };
+  }
   if (phase === "under") {
     // ——— LA BUFANDA: dos vueltas gorditas alrededor del cuello, una encima de la otra, y sus dos puntas sobre el pecho ———
     const s = acc("scarf"); if (!s) return null;
@@ -174,17 +198,6 @@ export function sculptGear({ profile, body, head = null, hair = null, hat = null
       }
     }
   }
-  // ——— EL TAMBOR de la banda: redondo, a la altura de la cadera, colgado de una correa que cruza la espalda ———
-  let drumTop = null;
-  if (acc("drum")) {
-    const D = K.drum, red = rgb(pieceColor("accessory", acc("drum"))), cord = rgb(D.cord), gold = rgb(D.gold), b = [B.hips, B.spine, 0.4], y = low + D.y, h = skin([axis[0], y + D.high / 2, 0], [1, 0, 0]), ax = unit([Math.sin(D.tiltDeg * RAD), Math.cos(D.tiltDeg * RAD), 0]), o = [Math.max(h ? h.p[0] : 3, axis[0] + 2) + D.r + 0.35, y, 0], H = D.high / 2, n = 20;
-    drumTop = { at: add(o, ax, H), ax, r: D.r };
-    Q.drum(o, ax, [[-H, D.r, gold], [-H + D.hoop, D.r + 0.25, gold], [-H + D.hoop, D.r, red], [H - D.hoop, D.r, gold], [H - D.hoop, D.r + 0.25, gold], [H, D.r + 0.25, gold], [H + 0.05, D.r - 0.25, gold]], b, [shade(red, -0.5), rgb(D.skin)], n);
-    // los cordones, en zigzag de un aro al otro
-    const x = unit(cross(ax, [0, 0, 1])), z = [0, 0, 1], rim = (g, v) => add(add(add(o, ax, v), x, Math.cos(g) * (D.r + 0.12)), z, Math.sin(g) * (D.r + 0.12)), N = D.zigs * 2;
-    for (let i = 0; i < N; i++) { const g0 = i / N * TAU, g1 = (i + 1) / N * TAU, u = i % 2 ? 1 : -1, v = H - D.hoop; Q.along([0, 0.5, 1].map((t) => ({ p: rim(mix(g0, g1, t), mix(u, -u, t) * v), n: unit(sub(rim(mix(g0, g1, t), 0), o)), bones: b })), { w: 0.17, t: 0.17, ink: cord, sides: 4 }); }
-    const ring = loop([axis[0], top - 0.7, D.from], [axis[0] + 1, y + H, D.to], 0.3, 64); Q.along(ring, { w: 0.6, t: 0.2, ink: cord, flat: true, closed: true });
-  }
   // ——— LOS AUDÍFONOS: el arco pegado a la cabeza y al pelo hasta la bisagra, que entra en la copa; y una copa redonda en cada oreja ———
   if (wears(profile, "headphones") && skull) {
     const H = K.headphones, I = wearArt("headphones")?.inks || {}, ink = (k, d) => rgb(I[k] || d), black = ink("shell", "#15161b"), shine = ink("shine", "#4a4d58"), pad = ink("pad", "#b9b4ae"), ring = ink("ring", "#8d909b"), P = phonesOn(skull), b = [B.head], hug = shell([head, hair, hat].filter(Boolean), new Set([B.head, B.hairR, B.hairL, B.hairB]));
@@ -195,7 +208,7 @@ export function sculptGear({ profile, body, head = null, hair = null, hat = null
     arc.forEach((q, i) => { const e = Math.abs(Math.cos(q.g)), s = Math.cos(q.g) > 0 ? 1 : -1; q.r += H.band.out; if (e > 0.8) q.r = mix(q.r, (cupZ[s] + H.cup.pad * 0.6) / e, smooth((e - 0.86) / 0.12)); });
     const line = arc.map((q) => ({ p: add(c, q.d, q.r), n: q.d, bones: b, w: mix(H.band.half * 0.6, H.band.half, smooth(Math.sin(q.g) * 1.6)), ink: Math.abs(q.g - Math.PI / 2) < 0.5 ? shine : black })); Q.along(line, { t: H.band.thick, w: H.band.half, ink: black, sides: 8 });
   }
-  return G.pts.length ? { ...G.mesh(), ...(drumTop ? { drum: drumTop } : {}) } : null;
+  return G.pts.length ? G.mesh() : null;
 }
 
 /** Hasta dónde sube la mochila: el pelo largo pasa por detrás de ella desde ahí para abajo (`hair.js`). */

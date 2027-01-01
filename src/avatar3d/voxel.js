@@ -589,13 +589,14 @@ function carve(profile, headOnly) {
     topper = pixelate(sculptHat({ id: hat.id, hex: pieceColor("accessory", hat), skull: sized, exp: TUNING.voxel.round.shape.head.exp, bone: B.head }), { ...gearCells, free: inSkull(sized) });
   }
   const extras = pixelate(gear("over", { head: headMesh, hair: hairMesh, hat: hat && !TUNING.voxel.hats.kinds[hat.id].brim ? topper : null, loose }), gearCells);
-  let mesh = sculpted; for (const m of [worn, scarf, extras, headMesh, hairMesh, topper]) if (m?.indices.length) mesh = merge(mesh, m);
+  const drum = gear("drum"); // liso, sin armarlo en cuadritos: redondo de verdad
+  let mesh = sculpted; for (const m of [worn, scarf, extras, drum, headMesh, hairMesh, topper]) if (m?.indices.length) mesh = merge(mesh, m);
   const arms = headMesh && temples(profile, headMesh, V.front.parts.layers, floor + lift, ears.size ? Math.max(...[...ears.keys()].map((i) => P(0, Math.floor(i / W) % W + 1, 0)[0])) : null); if (arms) mesh = merge(mesh, arms);
   let tall = lift + floor - box.reduce((m, b) => (b[1] >= 0 ? Math.min(m, b[4]) : m), H); for (const m of [hairMesh, topper]) if (m) for (let i = 1; i < m.positions.length; i += 3) tall = Math.max(tall, m.positions[i]);
   // `trunk`: cuántos índices, desde el primero, son del cuerpo y su ropa (lo que un manto envuelve)
   // `drum`: el parche del tambor de la banda (centro, eje y radio, en celdas), para quien le ponga los palillos
   // `grips`: la mano que va cerrada porque lleva algo (la cartera)
-  return { ...mesh, grips: profile.bag?.id === "handbag" ? { L: TUNING.voxel.body.hand.grip.curl } : null, drum: extras?.drum || null, trunk: sculpted.indices.length, build, joints, tall, crown: crownRows(), bones: BONES, parent: PARENT };
+  return { ...mesh, grips: profile.bag?.id === "handbag" ? { L: TUNING.voxel.body.hand.grip.curl } : null, drum: drum?.drum || null, trunk: sculpted.indices.length, build, joints, tall, crown: crownRows(), bones: BONES, parent: PARENT };
 }
 
 /** Una malla sin los vértices que ninguna cara usa. */
