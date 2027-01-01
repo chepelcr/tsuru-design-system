@@ -16,11 +16,12 @@ import { drapeSkirt, holdCells, reachArms } from "./skeleton.js";
 import { costumePieces, costumeReach, heldPieces, heldReach, robedBody } from "./costumes.js";
 import { chairMeshes, seatInChair } from "./wheelchair.js";
 import { modelFor, pumpModels } from "./models.js";
-import { advanceGait, pushHair, gaitPose, newGait } from "./gait.js";
+import { advanceGait, danceKey, pushHair, gaitPose, newGait } from "./gait.js";
 import { createPeopleBatch } from "./batch.js";
 import { farBodies } from "./lod.js";
 
 const KEEP_FRAMES = 120;
+const BLEND_S = 0.45, to = new Quaternion(), ts = new Vector3();   // de un baile a otro
 const OFFSCREEN_M = 14;   // cuánto fuera del cuadro sigue contando alguien: lo más larga que sale su sombra
 const toLinear = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
@@ -356,6 +357,9 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
       // la comida va con la mano que se la lleva a la boca
       if (o.held?.food) { const h = heldReach(carved, o.held, o.bite); for (const m of p.held) m.position.set(...h.R.map((v, i) => v - h.from[i])); }
       drapeSkirt(pose);
+      // DE UN BAILE A OTRO (o al soltarse de la pareja) se pasa en `BLEND_S`, desde la postura que traía
+      const key = danceKey(o);
+      if (key !== (p.dance || "")) { if (p.posed >= frame - 4 && !o.basis && !o.seated) p.from = { t: 0, q: p.bones.map((b) => b.quaternion.clone()), s: p.bones.map((b) => b.scale.clone()), at: p.bones[0].position.clone() }; p.dance = key; }
       const S = pose.scale;
       for (let i = 0; i < BONES.length; i++) {
         p.bones[i].rotation.set(pose.rot[i * 3], pose.rot[i * 3 + 1], pose.rot[i * 3 + 2]);
@@ -364,6 +368,11 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
       p.bones[0].position.set(p.rest[0].x + pose.root[0], p.rest[0].y + pose.root[1], p.rest[0].z + pose.root[2]);
       // SENTADA, LA RODILLA Y EL TOBILLO SE CORREN (`gait.js → legBox`)
       for (const i of LEGS) { const f = pose.offset?.[i]; p.bones[i].position.set(p.rest[i].x + (f?.[0] || 0), p.rest[i].y + (f?.[1] || 0), p.rest[i].z); }
+      if (p.from) {
+        const F = p.from, t = Math.min(1, (F.t += dt) / BLEND_S), k = t * t * (3 - 2 * t);
+        if (t >= 1 || o.seated) p.from = null;
+        else { p.bones.forEach((b, i) => { b.quaternion.slerpQuaternions(F.q[i], to.copy(b.quaternion), k); b.scale.lerpVectors(F.s[i], ts.copy(b.scale), k); }); p.bones[0].position.lerpVectors(F.at, ts.copy(p.bones[0].position), k); }
+      }
       chairOf(p, o.chair, carved, travel);
       towelOf(p, o.towel, o, cellM * shape.rig.crown);
       rodOf(p, o.rod, shape, o.facing);

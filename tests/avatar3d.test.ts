@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { composeAvatar } from "../src/avatar/compose";
 import { catalog, DEFAULT_AVATAR, normalizeAvatar, type AvatarProfile, type Direction, type DressedProfile } from "../src/avatar/schema";
 import * as A from "../src/avatar3d/index.js";
+import { CALIPSO, SWING, TAMBITO } from "../src/avatar3d/ticos.js";
 
 const T = A.TUNING as any;
 const rows = (table: Record<string, any>) => Object.entries(table).filter(([k]) => !k.startsWith("_"));
@@ -130,6 +131,29 @@ describe("cumbia", () => {
       const p = at(c, arms), q = at(c + 0.05, arms);
       for (let i = 0; i < p.rot.length; i++) expect(Math.abs(p.rot[i] - q.rot[i]), `${arms} ${c.toFixed(2)} ${A.BONES[(i / 3) | 0]}`).toBeLessThan(0.42);
     }
+  });
+});
+
+describe("the other Costa Rican dances", () => {
+  const TAU = Math.PI * 2, m = A.carveAvatar(base) as any, rig = { ...(A.rigOf(m) as any), cellM: 0.05 }, foot = ["footR", "footL"].map((b) => A.BONES.indexOf(b));
+  const at = (c: number, arms: string) => A.gaitPose(A.newGait(), rig, undefined, { arms, ph: (c / 16) * TAU } as any) as any;
+  const ankles = (c: number, arms: string) => { const { T } = A.boneMatrices(m.joints, at(c, arms)) as any; return foot.map((f) => [...T[f]].map(Number)); };
+  const tables: Record<string, any> = { swing: SWING, calipso: CALIPSO, tambito: TAMBITO };
+
+  for (const [name, D] of Object.entries(tables)) it(`${name}: planted feet, never under the floor, and no jumps`, () => {
+    D.steps.forEach((S: number[][], i: number) => S.forEach(([from, , , , up], n) => {
+      const next = n + 1 < S.length ? S[n + 1][0] : 16 + S[0][0]; if (up) return;   // a kick hangs in the air
+      const spot = ankles(from + 0.02, name)[i];
+      for (let c = from + 0.02; c < next - D.air - 0.02; c += 0.06) { const p = ankles(c, name)[i]; expect(Math.hypot(p[0] - spot[0], p[2] - spot[2]), `foot ${i}, count ${c.toFixed(2)}`).toBeLessThan(0.95); }
+    }));
+    for (let c = 0; c < 16; c += 0.25) { const low = Math.min(...posed(m, at(c, name)).map((v: number[]) => v[1])); expect(Math.abs(low), `count ${c}`).toBeLessThan(1.1); }
+  });
+
+  it("flows, also from one phrase to the next", () => {
+    for (const arms of ["swing", "swingEspejo", "swingFalda", "calipso", "calipsoEspejo", "calipsoAlto", "tambito", "tambitoFalda"]) { expect(A.isDance(arms)).toBe(true); let worst = 0, when = ""; for (let c = 0; c < 16; c += 0.05) {
+      const p = at(c, arms), q = at(c + 0.05, arms);
+      for (let i = 0; i < p.rot.length; i++) { const d = Math.abs(p.rot[i] - q.rot[i]); if (d > worst) { worst = d; when = `${arms} ${c.toFixed(2)} ${A.BONES[(i / 3) | 0]}`; } }
+    } expect(worst, when).toBeLessThan(0.5); }
   });
 });
 

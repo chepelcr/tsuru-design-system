@@ -15,6 +15,7 @@ import TUNING from "./tuning.json";
 import { restPose } from "./voxel.js";
 import { curlHand } from "./skeleton.js";
 import { cumbiaPose, mirrorPose } from "./cumbia.js";
+import { TICOS } from "./ticos.js";
 
 const G = TUNING.gait;
 /**
@@ -211,6 +212,8 @@ const DANCES = {
   cumbiaEspejo(rig, out, a, b, ph, _, pair) { cumbiaPose(rig, out, a, b, ph, "suelta", pair); mirrorPose(out); },   // la pareja, de frente
   cumbiaVela(rig, out, a, b, ph) { cumbiaPose(rig, out, a, b, ph, "vela"); },
   cumbiaFalda(rig, out, a, b, ph) { cumbiaPose(rig, out, a, b, ph, "falda"); },
+  // swing criollo, calipso limonense y tambito guanacasteco, con la misma frase de dieciséis tiempos
+  ...TICOS,
   // las palmas al frente, abriendo bien los brazos
   clap(rig, out, a, b, ph) {
     const w = Math.sin(ph), shut = Math.abs(Math.sin(ph)) ** 2, rot = out.rot;
@@ -232,6 +235,8 @@ export function benchPose(rig, pose, sit) {
 }
 
 export const isDance = (arms) => !!DANCES[arms];
+/** Con qué baila, para pasar de un baile a otro sin brincos (`layer.js`): cada cuál, con las manos agarradas o sueltas. El brinco y la mezcla del DJ no. */
+export const danceKey = (o) => (o.arms !== "brinco" && o.arms !== "mix" && DANCES[o.arms] ? o.arms + (o.reach?.R ? "+" : "") : "");
 
 /**
  * A CABALLO, UNA PIERNA A CADA LADO (los venados de la villa): el muslo cruza el lomo hacia afuera y adelante, y la canilla
