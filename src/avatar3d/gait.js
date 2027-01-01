@@ -118,7 +118,7 @@ export function gaitPose(st, rig, out = restPose(), opts = {}) {
     if (opts.rider.girthM && seated > 0) astride(rig, out, a, b, opts.rider, side);
     rot[5] = -0.19 * swing - 0.05 * k;
   }
-  if (DANCES[opts.arms]) DANCES[opts.arms](rig, out, a, b, opts.ph || 0, !!opts.reach && !opts.reach.R);
+  if (DANCES[opts.arms]) DANCES[opts.arms](rig, out, a, b, opts.ph || 0, !!opts.reach && !opts.reach.R, (opts.reach?.strideM || 0) / rig.cellM);
   else armsPose(rot, opts.arms, st.t, opts.ph);
   // con falda se corre con el talón más bajo: la patada de atrás no pasa de `kickMax`, y el pie conserva su ángulo
   if (rig.leg?.cloth) for (const t of [10, 13]) { const d = -TUNING.voxel.body.skirt.kickMax - (rot[t * 3 + 2] + rot[(t + 1) * 3 + 2]); if (d > 0 && !out.fit?.[t]) { rot[(t + 1) * 3 + 2] += d; rot[(t + 2) * 3 + 2] -= d; } }
@@ -207,8 +207,8 @@ const DANCES = {
     for (const i of [10, 13]) { rot[i * 3 + 2] = mix(rot[i * 3 + 2], 2.05, tuck); rot[(i + 1) * 3 + 2] = mix(rot[(i + 1) * 3 + 2], -2.2, tuck); }
   },
   // LA CUMBIA (`cumbia.js`): `ph` da una vuelta cada dieciséis tiempos, con las manos sueltas, una en alto o a la falda
-  cumbia(rig, out, a, b, ph) { cumbiaPose(rig, out, a, b, ph); },
-  cumbiaEspejo(rig, out, a, b, ph) { cumbiaPose(rig, out, a, b, ph); mirrorPose(out); },   // la pareja, de frente
+  cumbia(rig, out, a, b, ph, _, pair) { cumbiaPose(rig, out, a, b, ph, "suelta", pair); },
+  cumbiaEspejo(rig, out, a, b, ph, _, pair) { cumbiaPose(rig, out, a, b, ph, "suelta", pair); mirrorPose(out); },   // la pareja, de frente
   cumbiaVela(rig, out, a, b, ph) { cumbiaPose(rig, out, a, b, ph, "vela"); },
   cumbiaFalda(rig, out, a, b, ph) { cumbiaPose(rig, out, a, b, ph, "falda"); },
   // las palmas al frente, abriendo bien los brazos

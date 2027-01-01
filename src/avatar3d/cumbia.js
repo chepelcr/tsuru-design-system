@@ -34,15 +34,19 @@ export function footAt(side, c) {
 const arm = (rot, k, out, up, elbow, turn = 0) => { const s = k === 4 ? -1 : 1; rot[k * 3] = s * out; rot[k * 3 + 2] = up; rot[(k + 1) * 3 + 1] = s * turn; rot[(k + 1) * 3 + 2] = elbow; };
 // una pierna casi estirada no se traba de golpe: cerca de su largo cede poco a poco
 const reach = (d, L) => (d < 0.9 * L ? d : L * (0.9 + 0.08 * (1 - Math.exp(-(d / L - 0.9) / 0.08))));
+// EN PAREJA (`reach.strideM`) los dos dan la misma zancada en metros, mida lo que mida cada uno, y el paso atrás es más corto: no se sueltan
+const PAIR_BACK = 0.3;
+/** Cuánto va corrido el cuerpo de quien baila en pareja en la fase `ph`: [adelante, a su derecha], en zancadas. Para saber dónde van las manos. */
+export const cumbiaShift = (ph) => { const c = ((ph / TAU) % 1 + 1) % 1 * COUNTS; return [through(FWD, c) * PAIR_BACK, through(SIDE, c)]; };
 /** La pose de un tiempo. `style`: qué hacen los brazos — "suelta", al frente alternando; "vela", una mano en alto y la otra a la cintura; "falda", abriéndola. */
-export function cumbiaPose(rig, out, a, b, ph, style = "suelta") {
-  const rot = out.rot, c = ((ph / TAU) % 1 + 1) % 1 * COUNTS, L = a + b, stride = L * 0.74, beat = 0.5 + 0.5 * Math.cos(c * TAU);
-  const X = through(FWD, c) * stride, Z = through(SIDE, c) * stride, open = through(OPEN, c), feet = [footAt(0, c), footAt(1, c)];
+export function cumbiaPose(rig, out, a, b, ph, style = "suelta", pair = 0) {
+  const rot = out.rot, c = ((ph / TAU) % 1 + 1) % 1 * COUNTS, L = a + b, stride = pair || L * 0.74, ahead = pair ? stride * PAIR_BACK : stride, beat = 0.5 + 0.5 * Math.cos(c * TAU);
+  const X = through(FWD, c) * ahead, Z = through(SIDE, c) * stride, open = through(OPEN, c), feet = [footAt(0, c), footAt(1, c)];
   // cuánto cae la cadera del lado que no carga: el peso está donde está el pie más cercano a plomo
   const lean = clamp((Z - (feet[0].z + feet[1].z) * 0.5 * stride) / (0.3 * stride), -1, 1), roll = 0.17 * lean, half = rig.hipZ || 0;
   const ball = 2.3, legs = feet.map((f, i) => {
-    const back = clamp(-(f.x * stride - X) / stride * 2 - 0.35, 0, 1) * (1 - f.lift), down = Math.max(0.5 * f.tip, 0.62 * back, 0.34 * f.lift), hz = (i ? -1 : 1) * half;
-    return { dx: f.x * stride - X, dz: f.z * stride - Z, up: Math.sin(down) * ball + f.lift * L * 0.22 + hz * Math.sin(roll), down, free: f.lift };
+    const back = clamp(-(f.x * ahead - X) / stride * 2 - 0.35, 0, 1) * (1 - f.lift), down = Math.max(0.5 * f.tip, 0.62 * back, 0.34 * f.lift), hz = (i ? -1 : 1) * half;
+    return { dx: f.x * ahead - X, dz: f.z * stride - Z, up: Math.sin(down) * ball + f.lift * L * 0.22 + hz * Math.sin(roll), down, free: f.lift };
   });
   // la cadera baja con el golpe, y lo que haga falta para que el pie que apoya alcance su sitio
   let dip = L * (0.05 + 0.045 * beat);

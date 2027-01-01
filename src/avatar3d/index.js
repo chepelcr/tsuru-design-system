@@ -14,6 +14,7 @@ export * from "./gifts.js";
 export * from "./costumes.js";
 export { lanternMeshes, LANTERN_HEIGHT_CELLS } from "./lantern3d.js";
 export * from "./gait.js";
+export { cumbiaShift } from "./cumbia.js";
 export { kitColor, kitOf, wearKit } from "./kits.js";
 export { accessoryGroup, dressInGear, toggleAccessory, toggleWear, wearPieces } from "./wear.js";
 export { performerLook } from "./performers.js";
