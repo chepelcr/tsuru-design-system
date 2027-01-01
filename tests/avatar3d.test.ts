@@ -95,6 +95,44 @@ describe("carving", () => {
   });
 });
 
+describe("cumbia", () => {
+  const TAU = Math.PI * 2, m = A.carveAvatar(base) as any, rig = { ...(A.rigOf(m) as any), cellM: 0.05 }, foot = ["footR", "footL"].map((b) => A.BONES.indexOf(b));
+  const at = (c: number, arms = "cumbia") => A.gaitPose(A.newGait(), rig, undefined, { arms, ph: (c / 16) * TAU } as any) as any;
+  const ankles = (c: number) => { const { T } = A.boneMatrices(m.joints, at(c)) as any; return foot.map((f) => [...T[f]].map(Number)); };
+
+  it("keeps each foot where it stepped until it lifts again", () => {
+    const steps = [[0, 2, 3, 5, 8, 10, 13, 15, 16], [1, 4, 6, 7, 9, 11, 12, 14, 17]];
+    steps.forEach((S, i) => S.slice(0, -1).forEach((from, n) => {
+      const spot = ankles(from + 0.02)[i];
+      for (let c = from + 0.02; c < S[n + 1] - 0.8; c += 0.08) { const p = ankles(c)[i]; expect(Math.hypot(p[0] - spot[0], p[2] - spot[2]), `foot ${i}, count ${c.toFixed(2)}`).toBeLessThan(0.75); }
+    }));
+  });
+
+  it("really strides, and never sinks or floats", () => {
+    const X: number[] = [], Z: number[] = [];
+    for (let c = 0; c < 16; c += 0.25) {
+      for (const p of ankles(c)) { X.push(p[0]); Z.push(p[2]); }
+      const low = Math.min(...posed(m, at(c)).map((v: number[]) => v[1])); expect(Math.abs(low), `count ${c}`).toBeLessThan(0.9);
+    }
+    const leg = rig.hip - rig.ankle;
+    expect(Math.max(...X) - Math.min(...X)).toBeGreaterThan(leg * 0.6); expect(Math.max(...Z) - Math.min(...Z)).toBeGreaterThan(leg * 0.9);
+  });
+
+  it("has a partner's side: the same dance in the mirror", () => {
+    for (let c = 0; c < 16; c += 0.5) {
+      const [a, b] = ["cumbia", "cumbiaEspejo"].map((arms) => { const { T } = A.boneMatrices(m.joints, at(c, arms)) as any; return foot.map((f) => [...T[f]].map(Number)); });
+      for (const [i, j] of [[0, 1], [1, 0]]) expect(Math.hypot(a[i][0] - b[j][0], a[i][1] - b[j][1], a[i][2] + b[j][2]), `count ${c}`).toBeLessThan(0.7);   // her own two legs are not exactly alike
+    }
+  });
+
+  it("flows without jumps, also from one phrase to the next", () => {
+    for (const arms of ["cumbia", "cumbiaEspejo", "cumbiaVela", "cumbiaFalda"]) for (let c = 0; c < 16; c += 0.05) {
+      const p = at(c, arms), q = at(c + 0.05, arms);
+      for (let i = 0; i < p.rot.length; i++) expect(Math.abs(p.rot[i] - q.rot[i]), `${arms} ${c.toFixed(2)} ${A.BONES[(i / 3) | 0]}`).toBeLessThan(0.42);
+    }
+  });
+});
+
 describe("the body", () => {
   const span = (m: any, bones: string[], axis: number) => { let lo = 1e9, hi = -1e9; for (let i = 0; i < m.skin.length; i++) if (bones.includes(A.BONES[m.skin[i]])) { lo = Math.min(lo, m.positions[i * 3 + axis]); hi = Math.max(hi, m.positions[i * 3 + axis]); } return hi - lo; };
 

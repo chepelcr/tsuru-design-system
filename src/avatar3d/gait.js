@@ -14,6 +14,7 @@
 import TUNING from "./tuning.json";
 import { restPose } from "./voxel.js";
 import { curlHand } from "./skeleton.js";
+import { cumbiaPose, mirrorPose } from "./cumbia.js";
 
 const G = TUNING.gait;
 /**
@@ -205,6 +206,11 @@ const DANCES = {
     for (const k of [4, 7]) arm(rot, k, mix(mix(0.35, 0.5, low), mix(2.45, 0.2, tuck), up), mix(mix(0.1, -0.85, low), mix(0.15, 1.35, tuck), up), mix(mix(0.3, 0.6, low), mix(0.2, 0.9, tuck), up));
     for (const i of [10, 13]) { rot[i * 3 + 2] = mix(rot[i * 3 + 2], 2.05, tuck); rot[(i + 1) * 3 + 2] = mix(rot[(i + 1) * 3 + 2], -2.2, tuck); }
   },
+  // LA CUMBIA (`cumbia.js`): `ph` da una vuelta cada dieciséis tiempos, con las manos sueltas, una en alto o a la falda
+  cumbia(rig, out, a, b, ph) { cumbiaPose(rig, out, a, b, ph); },
+  cumbiaEspejo(rig, out, a, b, ph) { cumbiaPose(rig, out, a, b, ph); mirrorPose(out); },   // la pareja, de frente
+  cumbiaVela(rig, out, a, b, ph) { cumbiaPose(rig, out, a, b, ph, "vela"); },
+  cumbiaFalda(rig, out, a, b, ph) { cumbiaPose(rig, out, a, b, ph, "falda"); },
   // las palmas al frente, abriendo bien los brazos
   clap(rig, out, a, b, ph) {
     const w = Math.sin(ph), shut = Math.abs(Math.sin(ph)) ** 2, rot = out.rot;
