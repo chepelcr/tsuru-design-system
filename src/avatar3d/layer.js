@@ -342,6 +342,8 @@ export function createAvatarLayer(parent, applyLamps = m => m, { jumpRate = 1.7 
       gaitPose(gait, rig, pose, { rider: o.rider, seated: o.seated || !!o.chair, arms: o.arms, ph: o.ph, feet, reach: o.reach });
       // LAS MANOS A UN PUNTO (el manubrio, el timón): `reach` en metros de su marco (adelante, arriba, a su derecha)
       pose.scale = null;
+      // los gestos de quien la dibuja, antes de que las manos agarren algo
+      o.adjustPose?.(pose, o, rig);
       // EN SU SILLA DE RUEDAS (`avatar/wheelchair.js`): sentada en ella y, sin otro papel para los brazos, con las
       // manos en el aro de empuje, que van con la rueda lo que la silla avanzó
       const travel = (p.dist || 0) / cellM;

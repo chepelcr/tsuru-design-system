@@ -47,7 +47,11 @@ export interface DressedProfile extends AvatarProfile {
   kit?: { shirt?: string | null; shorts?: string | null; socks?: string | null };
   wear?: readonly string[];
   performer?: string;
+  mood?: Mood | null;
 }
+
+/** How a face looks for a while: a smile, or a laugh with the eyes squeezed shut. Like the clothes, the profile never stores it. */
+export type Mood = "happy" | "joy";
 
 /** The first Account avatar (October 2026): three enums only. */
 export interface AvatarV1 {

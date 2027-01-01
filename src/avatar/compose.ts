@@ -334,25 +334,63 @@ const drawBody = ({ g, geo, p, view }: Ctx) => {
   }
 };
 
+const TEETH = "#fff6ea";
+/** The mouth, after the beard: closed, smiling, or laughing with the teeth showing. */
+const drawMouth = ({ g, p, view }: Ctx) => {
+  const ink = mixHex(p.skin, "#8f3a30", 0.6);
+  const side = view === "side";
+  if (!p.mood) {
+    if (side) fill(g, 16, 16, 22, 23, ink);
+    else fill(g, 16, 16, 17, 18, ink);
+    return;
+  }
+  // the corners go up; a moustache keeps its row and the laugh opens under it
+  const lip = mixHex(p.skin, "#8f3a30", 0.75);
+  if (side) put(g, 15, 21, lip);
+  else for (const c of [15, 20]) put(g, 15, c, lip);
+  const [c0, c1] = side ? [22, 24] : [16, 19];
+  if (p.mood === "happy") {
+    fill(g, 16, 16, c0, side ? 23 : c1, lip);
+    return;
+  }
+  const open = mixHex(p.skin, "#6d1f22", 0.85);
+  fill(g, 16, 16, c0, c1, TEETH);
+  fill(g, 17, 17, side ? 22 : 16, side ? 23 : 19, open);
+  if (!side) for (const c of [15, 20]) put(g, 16, c, lip);
+};
+
 const drawFace = ({ g, p, view }: Ctx) => {
   as("face"); // features are a part of their own: in voxels they paint only the front of the head
-  const blush = mixHex(p.skin, "#e0705e", 0.35);
-  const mouth = mixHex(p.skin, "#8f3a30", 0.6);
+  const blush = mixHex(p.skin, "#e0705e", p.mood ? 0.5 : 0.35);
+  const joy = p.mood === "joy";
   if (view === "front") {
     for (const c of [14, 20]) {
-      fill(g, 12, 13, c, c + 1, EYE);
-      put(g, 12, c, SHINE);
+      if (joy) {
+        // squeezed shut: an arch
+        fill(g, 12, 12, c, c + 1, EYE);
+        put(g, 13, c - 1, EYE);
+        put(g, 13, c + 2, EYE);
+      } else {
+        fill(g, 12, 13, c, c + 1, EYE);
+        put(g, 12, c, SHINE);
+      }
     }
     put(g, 14, 18, skinShade(p));
-    fill(g, 16, 16, 17, 18, mouth);
+    drawMouth({ g, p, view } as Ctx);
     put(g, 15, 13, blush);
     put(g, 15, 22, blush);
   } else if (view === "side") {
-    fill(g, 12, 13, 21, 22, EYE);
-    put(g, 12, 21, SHINE);
+    if (joy) {
+      fill(g, 12, 12, 21, 22, EYE);
+      put(g, 13, 20, EYE);
+      put(g, 13, 23, EYE);
+    } else {
+      fill(g, 12, 13, 21, 22, EYE);
+      put(g, 12, 21, SHINE);
+    }
     fill(g, 13, 14, 25, 25, p.skin);
     put(g, 14, 25, skinShade(p));
-    fill(g, 16, 16, 22, 23, mouth);
+    drawMouth({ g, p, view } as Ctx);
     put(g, 15, 20, blush);
     put(g, 13, 16, tone(p.skin, -0.35));
   }
@@ -368,11 +406,11 @@ const drawFacialHair = ({ g, p, view }: Ctx) => {
       fill(g, 17, 18, 12, 23, hair);
       fill(g, 19, 19, 14, 21, hair);
       fill(g, 15, 15, 16, 19, hair);
-      fill(g, 16, 16, 17, 18, mixHex(p.skin, "#8f3a30", 0.6));
+      drawMouth({ g, p, view } as Ctx);
     } else if (view === "side") {
       fill(g, 14, 18, 17, 23, hair);
       fill(g, 19, 19, 15, 22, hair);
-      fill(g, 16, 16, 22, 23, mixHex(p.skin, "#8f3a30", 0.6));
+      drawMouth({ g, p, view } as Ctx);
       fill(g, 12, 13, 16, 17, tone(p.skin, -0.2));
     } else fill(g, 17, 18, 11, 24, hair);
   } else if (p.facial_hair === "mustache") {

@@ -129,4 +129,19 @@ describe("altura y peso", () => {
     // both legs, four cells each, down to the very last row
     expect(cloth.at(-1)).toBe(8);
   });
+
+  it("changes only the face with the mood, and keeps the beard around the smile", () => {
+    for (const facial_hair of ["none", "beard", "mustache"]) {
+      const plain = { ...DEFAULT_AVATAR, facial_hair };
+      for (const mood of ["happy", "joy"] as const) {
+        for (const direction of ["front", "right"] as const) {
+          const a = composeAvatar(plain, { direction, parts: true }), b = composeAvatar({ ...plain, mood }, { direction, parts: true });
+          const changed = a.cells.flatMap((row, r) => row.map((hex, c) => (hex === b.cells[r][c] ? -1 : r))).filter((r) => r >= 0);
+          expect(changed.length, `${facial_hair}/${mood}/${direction}`).toBeGreaterThan(2);
+          expect(Math.max(...changed) - Math.min(...changed)).toBeLessThan(8);
+        }
+        expect(hash(composeAvatar({ ...plain, mood }, { direction: "back" }).cells)).toBe(hash(composeAvatar(plain, { direction: "back" }).cells));
+      }
+    }
+  });
 });
