@@ -7,6 +7,7 @@
 import { BONES } from "./voxel.js";
 
 export const COUNTS = 16;
+const TORSO = 14;      // de la cadera al cuello, en celdas
 const TAU = Math.PI * 2, TOES = [BONES.indexOf("toeR"), BONES.indexOf("toeL")];
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), smooth = (t) => t * t * (3 - 2 * t);
 // LAS PISADAS: [tiempo, adelante, a la derecha, sólo la punta, en el aire], en zancadas desde su sitio de descanso
@@ -21,7 +22,8 @@ const OPEN = [1, 0.1, -0.3, -0.7, -1, -0.1, 0.3, 0.7, 0.35, -0.45, 0.4, 0.8, -0.
 
 /** UN BAILE ES SU TABLA, y este motor los baila todos (los demás, `ticos.js`): las pisadas de cada pie y cuánto dura el pie en el aire, por dónde
  *  va la cadera y hacia dónde abre el torso, y el genio — cuánto va agachado (`dip`), cuánto cae en el golpe (`bounce`), cuánto levanta el pie
- *  (`high`) y cuánto menea la cadera (`roll`). */
+ *  (`high`) y cuánto menea la cadera (`roll`). `wag`: [cuánto se sale de lado, en zancadas, cuánto ladea], la cadera que va y viene una vez por
+ *  tiempo por debajo de un torso que no se mueve. */
 export const CUMBIA = { steps: STEPS, fwd: FWD, side: SIDE, open: OPEN, air: 0.78, dip: 0.05, bounce: 0.045, high: 0.22, roll: 0.17 };
 
 /** Una curva suave que pasa por el valor de cada tiempo. */
@@ -48,9 +50,10 @@ export const cumbiaShift = (ph) => shiftOf(CUMBIA, ph);
  *  o una función `(rot, { c, open, lean, beat })` del baile. */
 export function cumbiaPose(rig, out, a, b, ph, style = "suelta", pair = 0, D = CUMBIA) {
   const rot = out.rot, c = ((ph / TAU) % 1 + 1) % 1 * COUNTS, L = a + b, stride = pair || L * 0.74, ahead = pair ? stride * PAIR_BACK : stride, beat = 0.5 + 0.5 * Math.cos(c * TAU);
-  const X = through(D.fwd, c) * ahead, Z = through(D.side, c) * stride, open = through(D.open, c), feet = [footAt(0, c, D), footAt(1, c, D)];
+  const wag = D.wag ? Math.cos(c * TAU) : 0, out1 = wag * (D.wag?.[0] || 0) * stride;
+  const X = through(D.fwd, c) * ahead, Z = through(D.side, c) * stride + out1, open = through(D.open, c), feet = [footAt(0, c, D), footAt(1, c, D)];
   // cuánto cae la cadera del lado que no carga: el peso está donde está el pie más cercano a plomo
-  const lean = clamp((Z - (feet[0].z + feet[1].z) * 0.5 * stride) / (0.3 * stride), -1, 1), roll = D.roll * lean, half = rig.hipZ || 0;
+  const lean = clamp((Z - (feet[0].z + feet[1].z) * 0.5 * stride) / (0.3 * stride), -1, 1), sway = D.roll * lean, shake = wag * (D.wag?.[1] || 0), roll = sway + shake, half = rig.hipZ || 0;
   const ball = 2.3, legs = feet.map((f, i) => {
     const back = clamp(-(f.x * ahead - X) / stride * 2 - 0.35, 0, 1) * (1 - f.lift), down = Math.max(0.5 * f.tip, 0.62 * back, 0.34 * f.lift), hz = (i ? -1 : 1) * half;
     return { dx: f.x * ahead - X, dz: f.z * stride - Z, up: Math.sin(down) * ball + f.lift * L * D.high + hz * Math.sin(roll), down, free: f.lift };
@@ -66,8 +69,9 @@ export function cumbiaPose(rig, out, a, b, ph, style = "suelta", pair = 0, D = C
     rot[t * 3] = tilt - roll; rot[t * 3 + 2] = thigh; rot[(t + 1) * 3 + 2] = knee; rot[(t + 2) * 3] = -tilt; rot[(t + 2) * 3 + 2] = -thigh - knee - q.down; rot[TOES[i] * 3 + 2] = q.down * 0.9;
   });
   // el torso contesta a la cadera, abre con el pie que va atrás y cae un poquito en cada golpe; la cabeza se queda mirando al frente
-  rot[3] = -1.7 * roll; rot[4] = -0.34 * open; rot[5] = -0.05 - 0.035 * beat;
-  rot[9] = 0.9 * roll; rot[10] = 0.24 * open; rot[11] = 0.05 - 0.07 * beat;
+  const back = out1 / TORSO;      // con la cadera afuera, el torso vuelve a su sitio y la cabeza no se entera
+  rot[3] = -1.7 * sway - shake - back; rot[4] = -0.34 * open; rot[5] = -0.05 - 0.035 * beat;
+  rot[9] = 0.9 * sway + back; rot[10] = 0.24 * open; rot[11] = 0.05 - 0.07 * beat;
   const pulse = 0.1 * beat;
   // (la mano en alto va abierta hacia afuera: por dentro se metía en el pelo largo o en un afro)
   if (typeof style === "function") style(rot, { c, open, lean, beat });

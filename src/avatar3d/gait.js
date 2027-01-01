@@ -212,7 +212,7 @@ const DANCES = {
   cumbiaEspejo(rig, out, a, b, ph, _, pair) { cumbiaPose(rig, out, a, b, ph, "suelta", pair); mirrorPose(out); },   // la pareja, de frente
   cumbiaVela(rig, out, a, b, ph) { cumbiaPose(rig, out, a, b, ph, "vela"); },
   cumbiaFalda(rig, out, a, b, ph) { cumbiaPose(rig, out, a, b, ph, "falda"); },
-  // swing criollo, calipso limonense y tambito guanacasteco, con la misma frase de dieciséis tiempos
+  // swing criollo, calipso limonense, tambito guanacasteco y punta, con la misma frase de dieciséis tiempos
   ...TICOS,
   // las palmas al frente, abriendo bien los brazos
   clap(rig, out, a, b, ph) {
