@@ -335,17 +335,11 @@ const drawBody = ({ g, geo, p, view }: Ctx) => {
 };
 
 const TEETH = "#ffffff";
-/** The mouth, after the beard: closed, smiling, or laughing. A smile is one plain rectangle of teeth, with no lips or corners. */
+/** The mouth, after the beard: closed, smiling with the lips together (wider), or laughing: one plain rectangle of teeth, no lips. */
 const drawMouth = ({ g, p, view }: Ctx) => {
-  const side = view === "side";
-  if (!p.mood) {
-    const ink = mixHex(p.skin, "#8f3a30", 0.6);
-    if (side) fill(g, 16, 16, 22, 23, ink);
-    else fill(g, 16, 16, 17, 18, ink);
-    return;
-  }
-  // a laugh is the same rectangle, one row taller
-  fill(g, 16, p.mood === "joy" ? 17 : 16, side ? 21 : 16, side ? 24 : 19, TEETH);
+  const side = view === "side", wide = p.mood ? 1 : 0;
+  if (p.mood === "joy") fill(g, 16, 17, side ? 21 : 16, side ? 24 : 19, TEETH);
+  else fill(g, 16, 16, side ? 22 - wide : 17 - wide, side ? 23 : 18 + wide, mixHex(p.skin, "#8f3a30", 0.6));
 };
 
 const drawFace = ({ g, p, view }: Ctx) => {
