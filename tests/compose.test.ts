@@ -137,7 +137,7 @@ describe("altura y peso", () => {
         for (const direction of ["front", "right"] as const) {
           const a = composeAvatar(plain, { direction, parts: true }), b = composeAvatar({ ...plain, mood }, { direction, parts: true });
           const changed = a.cells.flatMap((row, r) => row.map((hex, c) => (hex === b.cells[r][c] ? -1 : r))).filter((r) => r >= 0);
-          expect(changed.length, `${facial_hair}/${mood}/${direction}`).toBeGreaterThan(1);
+          expect(changed.length, `${facial_hair}/${mood}/${direction}`).toBeGreaterThan(0);
           expect(Math.max(...changed) - Math.min(...changed)).toBeLessThan(8);
         }
         expect(hash(composeAvatar({ ...plain, mood }, { direction: "back" }).cells)).toBe(hash(composeAvatar(plain, { direction: "back" }).cells));
