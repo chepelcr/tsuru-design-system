@@ -318,6 +318,48 @@ describe("what is worn and held", () => {
       expect(thumb[1]).toBeGreaterThan(0.99);
     }
   });
+
+  /** The posed hand: its fingers, where its palm looks and how much the wrist bends, in degrees. */
+  const handOf = (joints: any, pose: any, s: "R" | "L") => {
+    const { R, T } = A.boneMatrices(joints, pose), K = R[J[`hand${s}`]], sign = s === "R" ? 1 : -1, c = Math.cos(A.TUNING.voxel.body.hand.turnDeg * Math.PI / 180), n = Math.sin(A.TUNING.voxel.body.hand.turnDeg * Math.PI / 180);
+    const fingers = A.apply3(K, 0, -1, 0), palm = A.apply3(K, -n, 0, -sign * c), fore = T[J[`hand${s}`]].map((v: number, i: number) => v - T[J[`lowerArm${s}`]][i]), l = Math.hypot(...(fore as [number, number, number]));
+    return { T, M: A.boneMatrices(joints, pose).M, fingers, palm, bend: Math.acos(fore.reduce((a: number, v: number, i: number) => a + v * fingers[i] / l, 0)) * 180 / Math.PI };
+  };
+
+  it("lays the palm where it is told, with the fingertips on the point", () => {
+    const { joints } = A.carveAvatar(base) as any, G = A.TUNING.voxel.body.hand.grip;
+    for (const [s, sign] of [["R", 1], ["L", -1]] as const) {
+      // an open hand on a drum skin, at the height of the belt
+      const point = [8, joints[J.neck][1] - 9, 5 * sign], fold = [10, 12], hold = { along: [0, 0, -sign], palm: [0, -1, 0], fold, tips: true };
+      const { T, M, palm } = handOf(joints, A.reachArms(A.restPose(), joints, { [s]: point, hold: { [s]: hold } } as any), s);
+      expect(palm[1]).toBeLessThan(-0.99);
+      // the pad: near the end of the last segment, on its inner side
+      const tip = J[`fingersTip${s}`], size = Math.hypot(...[0, 1, 2].map((i) => joints[tip][i] - joints[J[`fingers${s}`]][i]) as [number, number, number]), turn = A.TUNING.voxel.body.hand.turnDeg * Math.PI / 180;
+      const pad = A.apply3(M[tip], -Math.sin(turn) * size * G.padK, -size * G.tipAt, -sign * Math.cos(turn) * size * G.padK).map((v: number, i: number) => v + T[tip][i]);
+      expect(Math.abs(pad[1] - point[1])).toBeLessThan(0.15); expect(Math.abs(pad[0] - point[0])).toBeLessThan(0.25);
+    }
+  });
+
+  it("leans the hand into the forearm, as far as it is allowed", () => {
+    const { joints } = A.carveAvatar(base) as any;
+    for (const [s, sign] of [["R", 1], ["L", -1]] as const) {
+      // a stick that points forward: square to the fingers, the wrist has to bend all the way
+      const point = [9, joints[J.neck][1] - 5, 7 * sign], bend = (more: object) => handOf(joints, A.reachArms(A.restPose(), joints, { [s]: point, hold: { [s]: { along: [0.9, -0.3, 0], r: 0.3, ...more } } } as any), s).bend;
+      expect(bend({}) - bend({ slant: 25 })).toBeGreaterThan(20);
+      // and a key that looks away from the arm
+      const key = { along: [0, 1, 0], palm: [-1, 0, 0.2 * sign], r: 0.3, fold: [30, 30], tips: true };
+      expect(bend({ ...key, roll: 20 })).toBeLessThan(bend(key) - 12);
+    }
+  });
+
+  it("presses with the index or with the other three without moving the wrist", () => {
+    const { joints } = A.carveAvatar(base) as any, point = [8, joints[J.neck][1] - 9, 5], hold = { along: [0, 0, -1], palm: [0, -1, 0], fold: [30, 30], tips: true };
+    const at = (press?: number[]) => { const pose = A.reachArms(A.restPose(), joints, { R: point, hold: { R: { ...hold, press } } } as any); return { pose, T: A.boneMatrices(joints, pose).T }; };
+    const calm = at(), index = at([-20, 0]);
+    expect(Math.hypot(...[0, 1, 2].map((i) => calm.T[J.handR][i] - index.T[J.handR][i]) as [number, number, number])).toBeLessThan(1e-6);
+    expect(index.T[J.indexTipR][1]).toBeGreaterThan(calm.T[J.indexTipR][1] + 0.1);
+    expect(index.T[J.fingersTipR][1]).toBeCloseTo(calm.T[J.fingersTipR][1], 6);
+  });
 });
 
 describe("tuning", () => {

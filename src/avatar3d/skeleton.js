@@ -136,14 +136,14 @@ export function boneMatrices(joints, pose) {
  * que cuelga girada (`voxel.body.hand.turnDeg`).
  */
 const HAND = TUNING.voxel.body.hand, TURN = HAND.turnDeg * Math.PI / 180;
-export function curlHand(rot, s, k, point = false, fold = null) {
+export function curlHand(rot, s, k, point = false, fold = null, press = [0, 0]) {
   const g = s === "R" ? 1 : -1, axis = [g * Math.cos(TURN), 0, -Math.sin(TURN)];
   const put = (bone, a) => {
     const c = Math.cos(a), n = Math.sin(a), v = 1 - c, [x, y, z] = axis;
     rot.set(eulerXYZ([x * x * v + c, x * y * v - z * n, x * z * v + y * n, y * x * v + z * n, y * y * v + c, y * z * v - x * n, z * x * v - y * n, z * y * v + x * n, z * z * v + c]), B[bone + s] * 3);
   };
-  // `fold`: los dos dobleces a la medida de lo que agarra, en radianes
-  if (fold) { for (const f of ["fingers", "index"]) { put(f, fold[0]); put(f + "Tip", fold[1]); } put("thumb", k * 0.75); return; }
+  // `fold`: los dos dobleces a la medida de lo que agarra, en radianes; `press`, lo que baja de más el índice y lo que bajan los otros tres
+  if (fold) { ["index", "fingers"].forEach((f, i) => { put(f, fold[0] + press[i]); put(f + "Tip", fold[1]); }); put("thumb", k * 0.75); return; }
   put("fingers", k * 1.45); put("fingersTip", k * 1.5); put("index", point ? 0.05 : k * 1.35); put("indexTip", point ? 0 : k * 1.45); put("thumb", k * 0.75);
 }
 
@@ -151,7 +151,7 @@ export function curlHand(rot, s, k, point = false, fold = null) {
 export const holdCells = (hold, cellM) => hold && Object.fromEntries(Object.entries(hold).map(([s, h]) => [s, { ...h, r: h.r / cellM }]));
 
 const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; };
-const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], norm2 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]), RAD = Math.PI / 180;
 
 /**
  * LAS MANOS A UN PUNTO: brazo y antebrazo con su IK analítico, el codo hacia abajo y afuera. `targets` =
@@ -159,6 +159,12 @@ const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
  * pies. `targets.elbowOut` permite separar los codos sin mover las manos.
  * `targets.hold[s]` = { along: [x, y, z], r } dice que en ese punto hay un PALO (hacia dónde va, su radio): el punto es el centro del palo, la
  * mano se gira para que quede en la palma, con el pulgar hacia `along`, y los dedos se cierran alrededor.
+ * CUANDO LO QUE SE TOCA MANDA LA MANO ENTERA (las teclas, los pistones, un mástil, un parche), `hold[s]` dice además:
+ * `palm`, hacia dónde mira la palma (si no, la que deja la muñeca derecha); `fold`, los grados que se doblan los dedos en sus dos coyunturas, y
+ * `thumb`, los del pulgar; `tips`: el punto es el de las YEMAS, no el centro de un palo; `press` = [el índice, los otros tres], los grados que bajan
+ * de más para apretar, sin mover la muñeca; `elbow`, hacia dónde se abre el codo. PARA QUE LA MUÑECA NO SE QUIEBRE,
+ * `slant` y `roll` son los grados que la mano puede apartarse de lo dicho para seguir al antebrazo: `slant` en su propio plano, hacia el meñique o
+ * hacia el pulgar (el palo cruza el puño en diagonal, como se agarra de verdad), y `roll` alrededor de lo agarrado.
  * `targets.on`: el hueso del que cuelga lo que se agarra (los puntos están dados en reposo).
  * Si el punto queda más lejos que el brazo, el brazo va derecho hacia él y SE ESTIRA lo justo (la mano
  * conserva su tamaño): el arte de los vehículos es más grande que la vida para leerse desde arriba, y el
@@ -176,10 +182,11 @@ export function reachArms(pose, joints, targets, maxStretch = 6) {
     const iu = B[`upperArm${s}`], il = B[`lowerArm${s}`], ih = B[`hand${s}`], ip = PARENT[iu];
     const r1 = norm(sub(joints[il], joints[iu])), r2 = norm(sub(joints[ih], joints[il]));
     const L1 = Math.hypot(...sub(joints[il], joints[iu])), L2 = Math.hypot(...sub(joints[ih], joints[il]));
-    const S = T[iu], out = targets.elbowOut ?? 0.55, hold = targets.hold?.[s];
+    const S = T[iu], out = targets.elbowOut ?? 0.55, hold = targets.hold?.[s], pole = hold?.elbow || [-0.25, -1, s === "R" ? out : -out];
     // con un palo en la mano, la muñeca sale de hacia dónde llega el antebrazo, y eso de dónde queda el codo: se afina en tres vueltas
-    let arm = elbow(S, P, L1, L2, [-0.25, -1, s === "R" ? out : -out], maxStretch), fist = null;
-    if (hold) for (let i = 0; i < 3; i++) { fist = fistOn(P, hold, [S[0] + arm.u1[0] * L1, S[1] + arm.u1[1] * L1, S[2] + arm.u1[2] * L1], s, handK(joints[ih], joints[B[`fingers${s}`]])); arm = elbow(S, fist.wrist, L1, L2, [-0.25, -1, s === "R" ? out : -out], maxStretch); }
+    let arm = elbow(S, P, L1, L2, pole, maxStretch), fist = null;
+    const size = hold && [handK(joints[ih], joints[B[`fingers${s}`]]), norm2(joints[B[`fingers${s}`]], joints[ih]), norm2(joints[B[`fingersTip${s}`]], joints[B[`fingers${s}`]])];
+    if (hold) for (let i = 0; i < (hold.palm && !hold.slant && !hold.roll ? 1 : 3); i++) { fist = fistOn(P, hold, [S[0] + arm.u1[0] * L1, S[1] + arm.u1[1] * L1, S[2] + arm.u1[2] * L1], s, size); arm = elbow(S, fist.wrist, L1, L2, pole, maxStretch); }
     const { u1, u2, stretch } = arm;
     // estirado, el estirón va por el eje grande del brazo en reposo, que no es exactamente el del hueso: el antebrazo se alinea con el
     // brazo ANTES de estirar, y los dos se giran ya estirados. Así la muñeca cae justo en el punto
@@ -200,9 +207,9 @@ export function reachArms(pose, joints, targets, maxStretch = 6) {
     const lu = eulerXYZ(mul3(tr3(R[ip]), Wu)), ll = eulerXYZ(lower);
     if (fist) {
       // LOS DEDOS RODEAN EL PALO: el primer tramo pasa por fuera de él y la punta vuelve por debajo hacia la palma; con uno grueso se cierran menos
-      const Gp = HAND.grip, q = Math.max(0, Math.min(1, (hold.r - Gp.thin) / (Gp.thick - Gp.thin))), fold = [0, 1].map((i) => (Gp.foldThin[i] + (Gp.foldThick[i] - Gp.foldThin[i]) * q) * Math.PI / 180);
-      curlHand(pose.rot, s, Gp.curl, false, fold);
-      for (const f of ["fingers", "index"]) for (const tip of ["", "Tip"]) pose.scale.set([1, Gp.long, 1], B[f + tip + s] * 3);
+      const Gp = HAND.grip, q = Math.max(0, Math.min(1, (hold.r - Gp.thin) / (Gp.thick - Gp.thin))), fold = hold.fold || [0, 1].map((i) => Gp.foldThin[i] + (Gp.foldThick[i] - Gp.foldThin[i]) * q);
+      curlHand(pose.rot, s, hold.thumb == null ? Gp.curl : hold.thumb * RAD / 0.75, false, fold.map((a) => a * RAD), hold.press?.map((a) => a * RAD));
+      if (!hold.fold) for (const f of ["fingers", "index"]) for (const tip of ["", "Tip"]) pose.scale.set([1, Gp.long, 1], B[f + tip + s] * 3);
     } else curlHand(pose.rot, s, targets.grip ?? 0.85);
     pose.rot.set(lu, iu * 3); pose.rot.set(ll, il * 3); pose.rot.set(turn ? eulerXYZ(turn) : [0, 0, 0], ih * 3);
     // estirado a lo largo del brazo (su eje en reposo es el de su hueso); la mano vuelve a su tamaño
@@ -238,12 +245,25 @@ function elbow(S, P, L1, L2, toward, maxStretch) {
  * EL PUÑO SOBRE UN PALO: dónde va la muñeca y cómo gira la mano para que el palo pase por la palma, entre los dedos y el pulgar
  * (`voxel.body.hand.grip`: `alongCells` de la muñeca al palo por los dedos, `palmCells` el medio grueso de la palma).
  */
-function fistOn(P, { along, r }, from, s, k) {
-  const sign = s === "R" ? 1 : -1, c = Math.cos(TURN), n = Math.sin(TURN), up = norm(along), d = sub(P, from), h = d[0] * up[0] + d[1] * up[1] + d[2] * up[2];
-  const F = norm([d[0] - up[0] * h, d[1] - up[1] * h, d[2] - up[2] * h]), N = [up[1] * F[2] - up[2] * F[1], up[2] * F[0] - up[0] * F[2], up[0] * F[1] - up[1] * F[0]].map((v) => v * sign);
+function fistOn(P, { along, r = 0, palm, fold, tips, slant = 0, roll = 0 }, from, s, [k, hand, finger]) {
+  const sign = s === "R" ? 1 : -1, c = Math.cos(TURN), n = Math.sin(TURN), fore = sub(P, from), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  let up = norm(along);
+  // lo que le queda a escuadra con el palo: la palma, si está dicha, y si no los dedos, que salen de donde viene el antebrazo
+  const d = palm || fore, h = dot(d, up), Q = norm(d.map((v, i) => v - up[i] * h));
+  const other = [up[1] * Q[2] - up[2] * Q[1], up[2] * Q[0] - up[0] * Q[2], up[0] * Q[1] - up[1] * Q[0]].map((v) => v * (palm ? -sign : sign));
+  let [F, N] = palm ? [other, Q] : [Q, other];
+  // de `a` hacia `b` lo que el antebrazo pida, hasta `most` grados
+  const lean = (a, b, most) => { const t = Math.max(-most, Math.min(most, Math.atan2(dot(fore, b), dot(fore, a)) / RAD)) * RAD, x = Math.cos(t), y = Math.sin(t); return [a.map((v, i) => v * x + b[i] * y), b.map((v, i) => v * x - a[i] * y)]; };
+  if (roll) [F, N] = lean(F, N, roll);
+  if (slant) [F, up] = lean(F, up, slant);
   // la mano en reposo: el pulgar adelante, los dedos abajo y la palma hacia el cuerpo
   const turn = mul3([up[0], F[0], N[0], up[1], F[1], N[1], up[2], F[2], N[2]], [c, 0, -sign * n, 0, -1, 0, -n, 0, -sign * c]);
-  const G = HAND.grip, a = (G.alongCells - G.thinBack * Math.max(0, 1 - r / G.thick)) * k, b = G.palmCells * k + r;
+  const G = HAND.grip; let a = (G.alongCells - G.thinBack * Math.max(0, 1 - r / G.thick)) * k, b = G.palmCells * k + r;
+  if (tips) {
+    // de la muñeca a la yema del dedo doblado, que toca con su cara de adentro cerca de la punta
+    const [p, q] = [fold[0], fold[0] + fold[1]].map((v) => v * RAD), end = finger * G.tipAt, pad = finger * G.padK;
+    a = hand + finger * Math.cos(p) + end * Math.cos(q) - pad * Math.sin(q); b = finger * Math.sin(p) + end * Math.sin(q) + pad * Math.cos(q) + r;
+  }
   return { wrist: P.map((v, i) => v - F[i] * a - N[i] * b), turn };
 }
 
